@@ -1,0 +1,1720 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智港TOS · 集装箱堆场可视化定位与管理系统</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome for crisp logistics icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#162032',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar for industrial dashboard feel */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Pulse animation for located container slot */
+        @keyframes targetPulse {
+            0%, 100% {
+                box-shadow: 0 0 0 2px #facc15, 0 0 16px 4px rgba(250, 204, 21, 0.75);
+                transform: scale(1.03);
+            }
+            50% {
+                box-shadow: 0 0 0 3px #fef08a, 0 0 26px 8px rgba(250, 204, 21, 0.95);
+                transform: scale(1.07);
+            }
+        }
+        .slot-located {
+            animation: targetPulse 1.4s infinite ease-in-out;
+            z-index: 20;
+            border-color: #facc15 !important;
+        }
+
+        /* Subtle grid pattern background for yard map */
+        .yard-bg-grid {
+            background-image: 
+                linear-gradient(to right, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(51, 65, 85, 0.25) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* Container corrugated metal texture effect */
+        .container-ribbed {
+            background-image: repeating-linear-gradient(
+                90deg,
+                rgba(255, 255, 255, 0.04) 0px,
+                rgba(255, 255, 255, 0.04) 2px,
+                rgba(0, 0, 0, 0.12) 2px,
+                rgba(0, 0, 0, 0.12) 5px
+            );
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-sky-500 selection:text-white flex flex-col min-h-screen lg:h-screen lg:overflow-hidden">
+
+    <!-- ==================== 1. 顶部状态与统计概览栏 ==================== -->
+    <header class="bg-slate-900 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 z-30 shadow-md">
+        <!-- Brand & Title -->
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-lg shadow-sky-500/20 border border-sky-400/30">
+                <i class="fa-solid fa-boxes-stacked text-white text-lg"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">智港 TOS · 集装箱堆场定位控制台</h1>
+                    <span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                        实时同步中
+                    </span>
+                </div>
+                <p class="text-xs text-slate-400">全堆场箱位精准核验 · 三维贝排层追踪 · 翻箱预警调度</p>
+            </div>
+        </div>
+
+        <!-- KPI Metrics Bar -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+            <!-- 总容量 & 在场箱量 -->
+            <div class="bg-slate-850 border border-slate-800 rounded-lg px-3 py-1.5 flex items-center gap-3">
+                <div>
+                    <div class="text-slate-400 text-[11px]">在场箱量 / 总容量</div>
+                    <div class="font-mono font-bold text-sm text-white">
+                        <span id="stat-total-count" class="text-sky-400">0</span>
+                        <span class="text-slate-500 text-xs"> / <span id="stat-capacity">480</span> 箱位</span>
+                    </div>
+                </div>
+                <div class="h-7 w-[1px] bg-slate-800"></div>
+                <div>
+                    <div class="text-slate-400 text-[11px]">堆场利用率</div>
+                    <div class="flex items-center gap-1.5">
+                        <span id="stat-utilization" class="font-mono font-bold text-sm text-amber-400">0%</span>
+                        <div class="w-12 h-1.5 bg-slate-800 rounded-full overflow-hidden hidden sm:block">
+                            <div id="stat-util-bar" class="h-full bg-amber-400 transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 分类统计 -->
+            <div class="hidden xl:flex items-center gap-2 bg-slate-850 border border-slate-800 rounded-lg px-3 py-1.5">
+                <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/20">
+                    <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                    <span class="text-slate-300">出口重箱:</span>
+                    <span id="stat-export" class="font-mono font-bold text-blue-400">0</span>
+                </div>
+                <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-300">进口重箱:</span>
+                    <span id="stat-import" class="font-mono font-bold text-emerald-400">0</span>
+                </div>
+                <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-500/10 border border-slate-500/30">
+                    <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <span class="text-slate-300">空箱:</span>
+                    <span id="stat-empty" class="font-mono font-bold text-slate-300">0</span>
+                </div>
+                <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/20">
+                    <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                    <span class="text-slate-300">冷藏:</span>
+                    <span id="stat-reefer" class="font-mono font-bold text-cyan-300">0</span>
+                </div>
+                <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/20">
+                    <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                    <span class="text-slate-300">危品/查验:</span>
+                    <span id="stat-danger" class="font-mono font-bold text-rose-400">0</span>
+                </div>
+            </div>
+
+            <!-- 盘点进度 & 操作按钮 -->
+            <div class="flex items-center gap-2">
+                <div class="bg-slate-850 border border-slate-800 rounded-lg px-2.5 py-1.5 text-right hidden md:block">
+                    <div class="text-[11px] text-slate-400">在位核实率</div>
+                    <div class="font-mono font-bold text-xs text-emerald-400">
+                        <span id="stat-verified">0</span> / <span id="stat-verified-total">0</span>
+                        (<span id="stat-verified-pct">0%</span>)
+                    </div>
+                </div>
+                <button onclick="openGateInModal()" class="bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-medium px-3 py-2 rounded-lg text-xs flex items-center gap-1.5 shadow-lg shadow-sky-600/20 transition cursor-pointer">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>新增入场</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== 主体三栏工作区 ==================== -->
+    <div class="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
+
+        <!-- ==================== 2. 左侧筛选与快速定位侧边栏 ==================== -->
+        <aside class="w-full lg:w-80 bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col shrink-0 lg:h-full">
+            <!-- 搜索框区域 -->
+            <div class="p-3.5 border-b border-slate-800 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-crosshairs text-sky-400"></i> 箱号检索与坐标定位
+                    </span>
+                    <button onclick="resetFilters()" class="text-[11px] text-sky-400 hover:text-sky-300 underline cursor-pointer">重置条件</button>
+                </div>
+
+                <!-- 模糊搜索输入框 -->
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                    <input type="text" id="search-input" oninput="handleSearch()" placeholder="输入箱号 / 船名 / 提单号..." 
+                        class="w-full bg-slate-950 border border-slate-700 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 rounded-lg pl-8 pr-8 py-2 text-xs text-white placeholder-slate-500 font-mono uppercase outline-none transition">
+                    <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs cursor-pointer">
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- 快捷示例标签 -->
+                <div class="flex flex-wrap items-center gap-1 text-[11px]">
+                    <span class="text-slate-500">快搜:</span>
+                    <button onclick="quickSearch('MSCU')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono transition cursor-pointer">MSCU</button>
+                    <button onclick="quickSearch('COSU')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono transition cursor-pointer">COSU</button>
+                    <button onclick="quickSearch('MAEU')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono transition cursor-pointer">MAEU</button>
+                    <button onclick="quickSearch('DANG')" class="px-1.5 py-0.5 rounded bg-rose-950/60 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 transition cursor-pointer">查验/危品</button>
+                </div>
+
+                <!-- 多维筛选下拉 -->
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <select id="filter-status" onchange="handleSearch()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500">
+                        <option value="ALL">全部箱态</option>
+                        <option value="EXPORT">出口重箱 (蓝)</option>
+                        <option value="IMPORT">进口重箱 (绿)</option>
+                        <option value="EMPTY">空箱 (灰)</option>
+                        <option value="REEFER">冷藏箱 (青)</option>
+                        <option value="DANGER">危品/查验 (红)</option>
+                    </select>
+                    <select id="filter-size" onchange="handleSearch()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500">
+                        <option value="ALL">全部箱型</option>
+                        <option value="20GP">20GP 普柜</option>
+                        <option value="40GP">40GP 普柜</option>
+                        <option value="40HQ">40HQ 高柜</option>
+                        <option value="45HQ">45HQ 超高</option>
+                        <option value="40RF">40RF 冷藏</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <select id="filter-verify" onchange="handleSearch()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500">
+                        <option value="ALL">全部核验状态</option>
+                        <option value="VERIFIED">已确认在位</option>
+                        <option value="UNVERIFIED">待现场核验</option>
+                    </select>
+                    <select id="filter-block" onchange="handleSearch()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500">
+                        <option value="ALL">全部堆区 (A-D)</option>
+                        <option value="A">A区 · 出口重箱区</option>
+                        <option value="B">B区 · 空箱周转区</option>
+                        <option value="C">C区 · 冷藏供电区</option>
+                        <option value="D">D区 · 危品查验区</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 匹配结果列表 -->
+            <div class="px-3.5 py-2 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between text-xs">
+                <span class="text-slate-400">匹配集装箱列表</span>
+                <span id="result-count-badge" class="font-mono bg-slate-800 text-sky-400 px-2 py-0.5 rounded-full text-[11px] font-semibold">0</span>
+            </div>
+
+            <div id="container-list" class="flex-1 overflow-y-auto p-2.5 space-y-1.5 max-h-64 lg:max-h-none">
+                <!-- Dynamic container cards rendered via JS -->
+            </div>
+        </aside>
+
+        <!-- ==================== 3. 中间交互式堆场平面图 & 垂直切面视图 ==================== -->
+        <main class="flex-1 flex flex-col bg-slate-950 overflow-hidden min-w-0">
+            <!-- 堆区切换 Tab 与图例说明栏 -->
+            <div class="bg-slate-900/90 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <!-- 堆区选择 Tabs -->
+                <div class="flex flex-wrap items-center gap-1.5" id="block-tabs">
+                    <button onclick="selectBlock('A')" data-block="A" class="block-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer bg-sky-600 text-white shadow">
+                        <span>A区 · 重箱出口区</span>
+                        <span class="text-[10px] px-1.5 py-0.2 rounded bg-black/25 font-mono" id="tab-count-A">0</span>
+                    </button>
+                    <button onclick="selectBlock('B')" data-block="B" class="block-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700">
+                        <span>B区 · 空箱/进口区</span>
+                        <span class="text-[10px] px-1.5 py-0.2 rounded bg-black/25 font-mono" id="tab-count-B">0</span>
+                    </button>
+                    <button onclick="selectBlock('C')" data-block="C" class="block-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700">
+                        <span>C区 · 冷藏箱区</span>
+                        <span class="text-[10px] px-1.5 py-0.2 rounded bg-black/25 font-mono" id="tab-count-C">0</span>
+                    </button>
+                    <button onclick="selectBlock('D')" data-block="D" class="block-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700">
+                        <span>D区 · 危品/查验区</span>
+                        <span class="text-[10px] px-1.5 py-0.2 rounded bg-black/25 font-mono" id="tab-count-D">0</span>
+                    </button>
+                </div>
+
+                <!-- 颜色编码图例 & 批量盘点开关 -->
+                <div class="flex flex-wrap items-center gap-3 text-[11px]">
+                    <div class="flex items-center gap-2.5 text-slate-300">
+                        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block"></i>出口重</span>
+                        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></i>进口重</span>
+                        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-slate-400 inline-block"></i>空箱</span>
+                        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block"></i>冷藏</span>
+                        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></i>危/查</span>
+                        <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm border border-dashed border-slate-500 inline-block"></i>空位</span>
+                    </div>
+                    <button id="batch-mode-btn" onclick="toggleBatchMode()" class="px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-medium transition flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-clipboard-check"></i>
+                        <span id="batch-mode-text">批量盘点模式: 关</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 批量盘点操作提示条 (默认隐藏) -->
+            <div id="batch-toolbar" class="hidden bg-amber-950/70 border-b border-amber-500/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2 text-amber-200">
+                    <i class="fa-solid fa-list-check text-amber-400"></i>
+                    <span>批量现场盘点模式已开启：点击平面图中的箱位可直接勾选该栈所有未核验集装箱。已选 <strong id="batch-selected-count" class="font-mono text-amber-400 text-sm">0</strong> 箱</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="selectAllUnverifiedInBlock()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">全选本区待核验</button>
+                    <button onclick="confirmBatchSelected()" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow cursor-pointer">
+                        <i class="fa-solid fa-check-double mr-1"></i>一键批量确认在位
+                    </button>
+                </div>
+            </div>
+
+            <!-- 堆场工作台滚动容器：上半部分 2D 俯视图 + 下半部分 垂直切面图 -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4 yard-bg-grid">
+
+                <!-- 1) 平面俯视图 (2D Top-Down Yard Grid) -->
+                <div class="bg-slate-900/95 border border-slate-800 rounded-xl p-4 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-border-all text-sky-400"></i>
+                                <span id="current-block-title">A区 · 出口重箱堆存区 (俯视平面图)</span>
+                            </h2>
+                            <p class="text-[11px] text-slate-400 mt-0.5">
+                                纵轴为排号 (Row 01~06)，横轴为贝位 (Bay 01~15)。数字角标表示当前堆叠层数 (1~5层)，点击任意箱位查看垂直切面。
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2 text-xs text-slate-400 font-mono bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+                            <span>通道方向:</span>
+                            <span class="text-sky-400"><i class="fa-solid fa-truck-moving mr-1"></i>龙门吊轨道 (RTG Lane)</span>
+                        </div>
+                    </div>
+
+                    <!-- 响应式平面图网格容器 -->
+                    <div class="overflow-x-auto pb-2">
+                        <div id="yard-grid-container" class="min-w-[680px]">
+                            <!-- Rendered by JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2) 垂直堆叠切面图 (Bay-Row Side Cross-Section View: Tier 1 - Tier 5) -->
+                <div class="bg-slate-900/95 border border-slate-800 rounded-xl p-4 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+                                <i class="fa-solid fa-layer-group"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                                    <span>箱位垂直堆叠切面视图 (Tier 1 ~ Tier 5)</span>
+                                    <span id="stack-coord-badge" class="font-mono text-xs px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                                        A区 - 01贝 - 01排
+                                    </span>
+                                </h3>
+                                <p class="text-[11px] text-slate-400">从底层 (Tier 01) 到顶层 (Tier 05) 真实物理堆叠剖面 · 点击单箱查看详情或调整位置</p>
+                            </div>
+                        </div>
+
+                        <!-- 翻箱提醒指示 -->
+                        <div id="rehandle-warning-box" class="hidden items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs">
+                            <i class="fa-solid fa-triangle-exclamation text-amber-400"></i>
+                            <span id="rehandle-warning-text">提箱需翻倒上方 0 个集装箱</span>
+                        </div>
+                    </div>
+
+                    <!-- 切面堆叠可视化舞台 -->
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+                        <!-- 左侧：5层垂直堆垛槽位 -->
+                        <div class="md:col-span-8 bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col justify-end relative">
+                            <div class="text-[10px] font-mono text-slate-500 uppercase tracking-widest mb-2 flex justify-between">
+                                <span>▲ 龙门吊起吊净空 (MAX 5 TIERS)</span>
+                                <span>点击箱体选中核验</span>
+                            </div>
+                            <div id="stack-tiers-container" class="space-y-2">
+                                <!-- Tier 5 down to Tier 1 rendered via JS -->
+                            </div>
+                            <!-- 地基线 -->
+                            <div class="mt-3 pt-1.5 border-t-2 border-slate-700 flex justify-between text-[11px] font-mono text-slate-400">
+                                <span>GROUND BASE · 堆场混凝土基座</span>
+                                <span id="stack-summary-text">当前栈高: 0 / 5 层</span>
+                            </div>
+                        </div>
+
+                        <!-- 右侧：相邻排对比简图 (同一贝位 01~06 排高度一览) -->
+                        <div class="md:col-span-4 bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+                            <div>
+                                <div class="text-xs font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                                    <span>同贝位各排高度概览</span>
+                                    <span id="bay-overview-label" class="font-mono text-sky-400">A-01贝</span>
+                                </div>
+                                <p class="text-[11px] text-slate-500 mb-3">快速切换同一贝位下的不同排号 (Row 01-06)</p>
+                            </div>
+                            <div id="bay-mini-profile" class="grid grid-cols-6 gap-1.5 items-end h-36 pt-4 px-1 bg-slate-900/60 rounded-lg border border-slate-800/80">
+                                <!-- 6 mini columns rendered via JS -->
+                            </div>
+                            <div class="mt-2 text-[11px] text-slate-400 flex items-center justify-between">
+                                <span>黄色边框 = 当前查看排</span>
+                                <span class="font-mono text-slate-500">MAX 5T</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+
+        <!-- ==================== 4. 右侧集装箱详情与现场确认操作面板 ==================== -->
+        <aside class="w-full lg:w-96 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col shrink-0 lg:h-full">
+            <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                    <i class="fa-solid fa-cube text-sky-400"></i> 集装箱档案与在位核验
+                </span>
+                <span id="detail-verify-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-400">
+                    未选择集装箱
+                </span>
+            </div>
+
+            <!-- 详情滚动内容区 -->
+            <div id="detail-panel-body" class="flex-1 overflow-y-auto p-4 space-y-4">
+                <!-- Populated dynamically when a container is selected -->
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- ==================== 模态框 1: 移箱/调位 (Relocate) ==================== -->
+    <div id="relocate-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-dolly text-amber-400"></i> 集装箱移箱 / 堆位调整
+                </h3>
+                <button onclick="closeRelocateModal()" class="text-slate-400 hover:text-white cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+                <div class="flex justify-between">
+                    <span class="text-slate-400">目标集装箱号:</span>
+                    <span id="reloc-container-id" class="font-mono font-bold text-sky-400">MSCU1234567</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-slate-400">当前所在坐标:</span>
+                    <span id="reloc-current-pos" class="font-mono text-slate-200">A区 - 01贝 - 01排 - 01层</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">目标堆区 (Block)</label>
+                    <select id="reloc-block" onchange="updateRelocateTierSuggestion()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-sky-500">
+                        <option value="A">A区 · 出口重箱区</option>
+                        <option value="B">B区 · 空箱/进口区</option>
+                        <option value="C">C区 · 冷藏箱区</option>
+                        <option value="D">D区 · 危品/查验区</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">目标贝位 (Bay)</label>
+                    <select id="reloc-bay" onchange="updateRelocateTierSuggestion()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono outline-none focus:border-sky-500">
+                        <option value="01">01 贝</option>
+                        <option value="03">03 贝</option>
+                        <option value="05">05 贝</option>
+                        <option value="07">07 贝</option>
+                        <option value="09">09 贝</option>
+                        <option value="11">11 贝</option>
+                        <option value="13">13 贝</option>
+                        <option value="15">15 贝</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">目标排号 (Row)</label>
+                    <select id="reloc-row" onchange="updateRelocateTierSuggestion()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono outline-none focus:border-sky-500">
+                        <option value="01">01 排</option>
+                        <option value="02">02 排</option>
+                        <option value="03">03 排</option>
+                        <option value="04">04 排</option>
+                        <option value="05">05 排</option>
+                        <option value="06">06 排</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">目标层高 (Tier 1-5)</label>
+                    <select id="reloc-tier" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono outline-none focus:border-sky-500">
+                        <option value="1">01 层 (底层)</option>
+                        <option value="2">02 层</option>
+                        <option value="3">03 层</option>
+                        <option value="4">04 层</option>
+                        <option value="5">05 层 (顶层)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 物理防悬空校验提示 -->
+            <div id="reloc-validation-msg" class="text-xs px-3 py-2 rounded-lg bg-slate-800 text-slate-300 flex items-center gap-2">
+                <i class="fa-solid fa-circle-info text-sky-400"></i>
+                <span>系统自动校验物理承重与防悬空规则。</span>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeRelocateModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer">取消</button>
+                <button onclick="executeRelocate()" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shadow-lg shadow-amber-600/20 cursor-pointer">确认执行移箱</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 模态框 2: 新增入场 (Gate In) ==================== -->
+    <div id="gatein-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-truck-ramp-box text-sky-400"></i> 集装箱闸口入场登记 (Gate-In)
+                </h3>
+                <button onclick="closeGateInModal()" class="text-slate-400 hover:text-white cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">集装箱号 (4字母+7数字) *</label>
+                    <input type="text" id="gi-id" placeholder="例如: COSU6189024" maxlength="11" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono uppercase outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">箱型尺寸 / ISO代码</label>
+                    <select id="gi-size" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-sky-500">
+                        <option value="40HQ|45G1">40HQ (ISO: 45G1)</option>
+                        <option value="20GP|22G1">20GP (ISO: 22G1)</option>
+                        <option value="40GP|42G1">40GP (ISO: 42G1)</option>
+                        <option value="40RF|45R1">40RF 冷藏箱 (ISO: 45R1)</option>
+                        <option value="45HQ|L5G1">45HQ (ISO: L5G1)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">业务状态分类</label>
+                    <select id="gi-status" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-sky-500">
+                        <option value="EXPORT">出口重箱 (EXPORT FULL)</option>
+                        <option value="IMPORT">进口重箱 (IMPORT FULL)</option>
+                        <option value="EMPTY">空箱 (EMPTY)</option>
+                        <option value="REEFER">冷藏重箱 (REEFER)</option>
+                        <option value="DANGER">危险品/海关查验 (DG/HOLD)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">持箱人 / 船公司</label>
+                    <select id="gi-owner" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-sky-500">
+                        <option value="COSCO (中远海运)">COSCO (中远海运)</option>
+                        <option value="MSC (地中海航运)">MSC (地中海航运)</option>
+                        <option value="MAERSK (马士基)">MAERSK (马士基)</option>
+                        <option value="CMA CGM (达飞轮船)">CMA CGM (达飞轮船)</option>
+                        <option value="EVERGREEN (长荣海运)">EVERGREEN (长荣海运)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">船名 / 航次</label>
+                    <input type="text" id="gi-vessel" value="COSCO SHIPPING UNIVERSE / 089E" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">目的港 (POD) / 提单号</label>
+                    <input type="text" id="gi-pod" value="NLRTM (鹿特丹) · BL992841" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-sky-500">
+                </div>
+            </div>
+
+            <!-- 分配堆场落箱位置 -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2 text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold text-sky-400"><i class="fa-solid fa-location-dot mr-1"></i>分配落箱堆位 (自动放置于该列最顶层可用位)</span>
+                    <button type="button" onclick="autoRecommendSlot()" class="text-[11px] text-emerald-400 hover:underline cursor-pointer">智能推荐空位</button>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-slate-500 mb-1">堆区</label>
+                        <select id="gi-block" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-white">
+                            <option value="A">A区 (重箱)</option>
+                            <option value="B">B区 (空箱)</option>
+                            <option value="C">C区 (冷藏)</option>
+                            <option value="D">D区 (危/查)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 mb-1">贝位 (Bay)</label>
+                        <select id="gi-bay" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-white font-mono">
+                            <option value="01">01贝</option>
+                            <option value="03">03贝</option>
+                            <option value="05">05贝</option>
+                            <option value="07">07贝</option>
+                            <option value="09">09贝</option>
+                            <option value="11">11贝</option>
+                            <option value="13">13贝</option>
+                            <option value="15">15贝</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 mb-1">排号 (Row)</label>
+                        <select id="gi-row" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-white font-mono">
+                            <option value="01">01排</option>
+                            <option value="02">02排</option>
+                            <option value="03">03排</option>
+                            <option value="04">04排</option>
+                            <option value="05">05排</option>
+                            <option value="06">06排</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeGateInModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer">取消</button>
+                <button onclick="executeGateIn()" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-lg shadow-sky-600/20 cursor-pointer">确认入场并落箱</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== Toast 通知浮窗 ==================== -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- ==================== 核心 JavaScript 数据引擎与交互逻辑 ==================== -->
+    <script>
+        // 1. 堆场物理拓扑配置 (4个堆区 × 8个贝位 × 6排 × 5层 = 480 箱位)
+        const BLOCKS = {
+            'A': { name: 'A区 · 出口重箱堆存区', desc: '远洋干线出口重箱集结区 (RTG-01/02 作业)', bays: ['01', '03', '05', '07', '09', '11', '13', '15'], rows: ['01', '02', '03', '04', '05', '06'] },
+            'B': { name: 'B区 · 空箱与进口周转区', desc: '各船公司空箱调拨及进口拆箱区 (RTG-03/04 作业)', bays: ['01', '03', '05', '07', '09', '11', '13', '15'], rows: ['01', '02', '03', '04', '05', '06'] },
+            'C': { name: 'C区 · 冷藏箱专用供电区', desc: '配备380V三相机组插座及温控巡检通道', bays: ['01', '03', '05', '07', '09', '11', '13', '15'], rows: ['01', '02', '03', '04', '05', '06'] },
+            'D': { name: 'D区 · 危险品与海关查验区', desc: 'IMDG危规隔离区及海关H986机检暂扣区', bays: ['01', '03', '05', '07', '09', '11', '13', '15'], rows: ['01', '02', '03', '04', '05', '06'] }
+        };
+
+        const STATUS_META = {
+            'EXPORT': { label: '出口重箱', short: '出口', bg: 'bg-blue-600', border: 'border-blue-400', text: 'text-blue-300', badge: 'bg-blue-500/20 text-blue-300 border-blue-500/40', hex: '#3b82f6' },
+            'IMPORT': { label: '进口重箱', short: '进口', bg: 'bg-emerald-600', border: 'border-emerald-400', text: 'text-emerald-300', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', hex: '#10b981' },
+            'EMPTY':  { label: '空箱',     short: '空箱', bg: 'bg-slate-600', border: 'border-slate-400', text: 'text-slate-300', badge: 'bg-slate-500/20 text-slate-300 border-slate-500/40', hex: '#94a3b8' },
+            'REEFER': { label: '冷藏重箱', short: '冷藏', bg: 'bg-cyan-600', border: 'border-cyan-300', text: 'text-cyan-200', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40', hex: '#06b6d4' },
+            'DANGER': { label: '危品/查验', short: '危/查', bg: 'bg-rose-600', border: 'border-rose-400', text: 'text-rose-200', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40', hex: '#f43f5e' }
+        };
+
+        // 全局状态
+        let containers = [];
+        let currentBlock = 'A';
+        let selectedStack = { block: 'A', bay: '01', row: '01' };
+        let selectedContainerId = null;
+        let highlightedContainerId = null;
+        let batchMode = false;
+        let batchSelectedIds = new Set();
+
+        // 2. 初始化 76 个真实港口仿真集装箱数据（严格遵守物理重力堆叠：底层有箱才能放高层）
+        function initMockData() {
+            const vessels = [
+                'MSC GULSUN / 412W',
+                'COSCO SHIPPING LEO / 054E',
+                'MAERSK MC-KINNEY / 318N',
+                'CMA CGM MARCO POLO / 109W',
+                'EVER ACE / 022E',
+                'OOCL HONG KONG / 076W'
+            ];
+            const pods = [
+                'NLRTM (鹿特丹)', 'DEHAM (汉堡)', 'USLAX (洛杉矶)',
+                'SGSIN (新加坡)', 'AEDXB (杰贝阿里)', 'CNSHA (上海洋山)', 'JPYOK (横滨)'
+            ];
+            const owners = [
+                { prefix: 'MSCU', name: 'MSC (地中海航运)' },
+                { prefix: 'COSU', name: 'COSCO (中远海运)' },
+                { prefix: 'MAEU', name: 'MAERSK (马士基)' },
+                { prefix: 'CMAU', name: 'CMA CGM (达飞轮船)' },
+                { prefix: 'EGLV', name: 'EVERGREEN (长荣海运)' },
+                { prefix: 'OOLU', name: 'OOCL (东方海外)' }
+            ];
+            const sizeTypes = [
+                { size: '40HQ', iso: '45G1' },
+                { size: '20GP', iso: '22G1' },
+                { size: '40GP', iso: '42G1' },
+                { size: '45HQ', iso: 'L5G1' }
+            ];
+
+            // 预设一些经典可检索箱号
+            const presetSeed = [
+                { id: 'MSCU1234567', block: 'A', bay: '05', row: '03', status: 'EXPORT', size: '40HQ', iso: '45G1', owner: 'MSC (地中海航运)', vessel: 'MSC GULSUN / 412W', bl: 'BLMSC882910', pod: 'NLRTM (鹿特丹)', weight: '26.4 T', verified: false, days: 3 },
+                { id: 'COSU9876543', block: 'A', bay: '05', row: '03', status: 'EXPORT', size: '40HQ', iso: '45G1', owner: 'COSCO (中远海运)', vessel: 'COSCO SHIPPING LEO / 054E', bl: 'BLCOS551029', pod: 'DEHAM (汉堡)', weight: '24.8 T', verified: true, verifiedBy: '张建国 (理货员)', verifiedAt: '2026-11-28 09:15', days: 2 },
+                { id: 'MAEU4509812', block: 'A', bay: '05', row: '03', status: 'EXPORT', size: '40HQ', iso: '45G1', owner: 'MAERSK (马士基)', vessel: 'MAERSK MC-KINNEY / 318N', bl: 'BLMAE774120', pod: 'USLAX (洛杉矶)', weight: '28.1 T', verified: false, days: 4 },
+                { id: 'CMAU7723410', block: 'C', bay: '03', row: '02', status: 'REEFER', size: '40RF', iso: '45R1', owner: 'CMA CGM (达飞轮船)', vessel: 'CMA CGM MARCO POLO / 109W', bl: 'BLCMA309481', pod: 'SGSIN (新加坡)', weight: '25.0 T', temp: '-18.5°C', verified: true, verifiedBy: '李明 (冷箱巡检)', verifiedAt: '2026-11-28 14:20', days: 1 },
+                { id: 'EGLV3398125', block: 'D', bay: '01', row: '04', status: 'DANGER', size: '20GP', iso: '22G1', owner: 'EVERGREEN (长荣海运)', vessel: 'EVER ACE / 022E', bl: 'BLEGL990123', pod: 'AEDXB (杰贝阿里)', weight: '19.6 T', dgClass: 'IMDG 3类 易燃液体 · 海关机检待核', verified: false, days: 5 }
+            ];
+
+            // 辅助函数：获取某列当前最高层
+            const getNextTier = (b, bay, row) => {
+                const existing = containers.filter(c => c.block === b && c.bay === bay && c.row === row);
+                return existing.length + 1;
+            };
+
+            // 插入预设种子箱
+            presetSeed.forEach((item, idx) => {
+                const tier = getNextTier(item.block, item.bay, item.row);
+                containers.push({
+                    ...item,
+                    tier,
+                    gateInTime: `2026-11-${String(28 - item.days).padStart(2, '0')} 08:${String(10 + idx * 7).padStart(2, '0')}`,
+                    verifiedBy: item.verified ? (item.verifiedBy || '王强 (调度员)') : null,
+                    verifiedAt: item.verified ? (item.verifiedAt || '2026-11-28 11:30') : null
+                });
+            });
+
+            // 批量生成其余 71 个分布合理的集装箱，总计 76 个
+            let seq = 104821;
+            const distributePlan = [
+                // A区：出口重箱为主，少量进口重箱
+                { block: 'A', count: 28, statuses: ['EXPORT', 'EXPORT', 'EXPORT', 'IMPORT'] },
+                // B区：空箱为主，部分进口重箱
+                { block: 'B', count: 22, statuses: ['EMPTY', 'EMPTY', 'EMPTY', 'IMPORT'] },
+                // C区：冷藏箱为主
+                { block: 'C', count: 12, statuses: ['REEFER', 'REEFER', 'EXPORT'] },
+                // D区：危险品/海关查验箱
+                { block: 'D', count: 9,  statuses: ['DANGER', 'DANGER', 'IMPORT'] }
+            ];
+
+            distributePlan.forEach(plan => {
+                const blockObj = BLOCKS[plan.block];
+                for (let i = 0; i < plan.count; i++) {
+                    // 挑选一个未满5层的 (bay, row)
+                    let bay, row, tier;
+                    let attempts = 0;
+                    do {
+                        bay = blockObj.bays[(i * 3 + attempts) % blockObj.bays.length];
+                        row = blockObj.rows[(i * 2 + Math.floor(attempts / 2)) % blockObj.rows.length];
+                        tier = getNextTier(plan.block, bay, row);
+                        attempts++;
+                    } while (tier > 5 && attempts < 50);
+
+                    if (tier > 5) continue;
+
+                    const ownerObj = owners[(seq + i) % owners.length];
+                    const status = plan.statuses[(seq + i) % plan.statuses.length];
+                    const st = status === 'REEFER' ? { size: '40RF', iso: '45R1' } : sizeTypes[(seq + i) % sizeTypes.length];
+                    const id = `${ownerObj.prefix}${String(seq).padStart(7, '0')}`;
+                    seq += 137;
+
+                    const days = ((i * 3 + seq) % 9) + 1;
+                    const isVerified = (i % 3 !== 0); // 约 2/3 已核实，1/3 待核实
+
+                    containers.push({
+                        id,
+                        block: plan.block,
+                        bay,
+                        row,
+                        tier,
+                        status,
+                        size: st.size,
+                        iso: st.iso,
+                        owner: ownerObj.name,
+                        vessel: vessels[(i + seq) % vessels.length],
+                        bl: `BL${ownerObj.prefix.slice(0,3)}${String(100000 + (seq % 899999))}`,
+                        pod: pods[(i + seq) % pods.length],
+                        weight: status === 'EMPTY' ? '3.8 T (空箱)' : `${(16 + (seq % 14) + 0.4).toFixed(1)} T`,
+                        temp: status === 'REEFER' ? `${(-20 + (i % 25)).toFixed(1)}°C` : null,
+                        dgClass: status === 'DANGER' ? (i % 2 === 0 ? 'IMDG 8类 腐蚀品' : '海关布控查验 · 待开箱') : null,
+                        days,
+                        gateInTime: `2026-11-${String(Math.max(15, 28 - days)).padStart(2, '0')} ${String(7 + (i % 14)).padStart(2, '0')}:${String((i * 11) % 60).padStart(2, '0')}`,
+                        verified: isVerified,
+                        verifiedBy: isVerified ? (i % 2 === 0 ? '张建国 (理货员)' : '陈晓东 (中控员)') : null,
+                        verifiedAt: isVerified ? `2026-11-28 ${String(8 + (i % 9)).padStart(2, '0')}:${String((i * 13) % 60).padStart(2, '0')}` : null
+                    });
+                }
+            });
+
+            // 默认选中 A区-05贝-03排 的顶部集装箱，方便展示
+            selectedStack = { block: 'A', bay: '05', row: '03' };
+            const topInStack = getStackContainers('A', '05', '03').slice(-1)[0];
+            if (topInStack) selectedContainerId = topInStack.id;
+        }
+
+        // 获取指定区-贝-排的所有集装箱（按 Tier 1 -> 5 升序排列）
+        function getStackContainers(block, bay, row) {
+            return containers
+                .filter(c => c.block === block && c.bay === bay && c.row === row)
+                .sort((a, b) => a.tier - b.tier);
+        }
+
+        // 3. 渲染顶部 KPI 统计
+        function renderStats() {
+            const total = containers.length;
+            const capacity = 480; // 4 blocks * 8 bays * 6 rows * 5 tiers
+            const utilPct = ((total / capacity) * 100).toFixed(1);
+
+            document.getElementById('stat-total-count').textContent = total;
+            document.getElementById('stat-capacity').textContent = capacity;
+            document.getElementById('stat-utilization').textContent = `${utilPct}%`;
+            document.getElementById('stat-util-bar').style.width = `${Math.min(100, utilPct)}%`;
+
+            document.getElementById('stat-export').textContent = containers.filter(c => c.status === 'EXPORT').length;
+            document.getElementById('stat-import').textContent = containers.filter(c => c.status === 'IMPORT').length;
+            document.getElementById('stat-empty').textContent  = containers.filter(c => c.status === 'EMPTY').length;
+            document.getElementById('stat-reefer').textContent = containers.filter(c => c.status === 'REEFER').length;
+            document.getElementById('stat-danger').textContent = containers.filter(c => c.status === 'DANGER').length;
+
+            const verifiedCount = containers.filter(c => c.verified).length;
+            const verifiedPct = total > 0 ? Math.round((verifiedCount / total) * 100) : 0;
+            document.getElementById('stat-verified').textContent = verifiedCount;
+            document.getElementById('stat-verified-total').textContent = total;
+            document.getElementById('stat-verified-pct').textContent = `${verifiedPct}%`;
+
+            // 更新各堆区 Tab 上的箱量徽章
+            ['A', 'B', 'C', 'D'].forEach(b => {
+                const count = containers.filter(c => c.block === b).length;
+                const badge = document.getElementById(`tab-count-${b}`);
+                if (badge) badge.textContent = count;
+            });
+        }
+
+        // 4. 搜索与多维筛选逻辑
+        function getFilteredContainers() {
+            const query = document.getElementById('search-input').value.trim().toUpperCase();
+            const statusFilter = document.getElementById('filter-status').value;
+            const sizeFilter = document.getElementById('filter-size').value;
+            const verifyFilter = document.getElementById('filter-verify').value;
+            const blockFilter = document.getElementById('filter-block').value;
+
+            return containers.filter(c => {
+                if (query) {
+                    const matchId = c.id.includes(query);
+                    const matchVessel = c.vessel.toUpperCase().includes(query);
+                    const matchBl = c.bl.toUpperCase().includes(query);
+                    const matchOwner = c.owner.toUpperCase().includes(query);
+                    const matchDanger = (query === 'DANG' && c.status === 'DANGER');
+                    if (!matchId && !matchVessel && !matchBl && !matchOwner && !matchDanger) return false;
+                }
+                if (statusFilter !== 'ALL' && c.status !== statusFilter) return false;
+                if (sizeFilter !== 'ALL' && c.size !== sizeFilter) return false;
+                if (verifyFilter === 'VERIFIED' && !c.verified) return false;
+                if (verifyFilter === 'UNVERIFIED' && c.verified) return false;
+                if (blockFilter !== 'ALL' && c.block !== blockFilter) return false;
+                return true;
+            });
+        }
+
+        function handleSearch() {
+            const query = document.getElementById('search-input').value.trim();
+            const clearBtn = document.getElementById('clear-search-btn');
+            clearBtn.classList.toggle('hidden', query.length === 0);
+
+            const filtered = getFilteredContainers();
+            renderContainerList(filtered);
+
+            // 若精确搜索命中单个集装箱，自动跳转至该堆区、箱位并高亮闪烁
+            if (query.length >= 4 && filtered.length === 1) {
+                locateContainerOnYard(filtered[0], false);
+            } else if (query.length >= 7 && filtered.length > 0) {
+                const exact = filtered.find(c => c.id === query.toUpperCase());
+                if (exact) locateContainerOnYard(exact, false);
+            }
+        }
+
+        function quickSearch(term) {
+            document.getElementById('search-input').value = term;
+            handleSearch();
+        }
+
+        function clearSearch() {
+            document.getElementById('search-input').value = '';
+            highlightedContainerId = null;
+            handleSearch();
+            renderYardGrid();
+        }
+
+        function resetFilters() {
+            document.getElementById('search-input').value = '';
+            document.getElementById('filter-status').value = 'ALL';
+            document.getElementById('filter-size').value = 'ALL';
+            document.getElementById('filter-verify').value = 'ALL';
+            document.getElementById('filter-block').value = 'ALL';
+            highlightedContainerId = null;
+            handleSearch();
+            renderYardGrid();
+            showToast('已重置所有筛选条件', 'info');
+        }
+
+        // 5. 渲染左侧集装箱结果列表
+        function renderContainerList(list) {
+            const listEl = document.getElementById('container-list');
+            document.getElementById('result-count-badge').textContent = `${list.length} 箱`;
+
+            if (list.length === 0) {
+                listEl.innerHTML = `
+                    <div class="text-center py-8 px-4 text-slate-500 text-xs space-y-2">
+                        <i class="fa-solid fa-box-open text-2xl text-slate-600"></i>
+                        <p>未找到符合条件的集装箱</p>
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = list.map(c => {
+                const meta = STATUS_META[c.status];
+                const isSelected = c.id === selectedContainerId;
+                const coord = `${c.block}-${c.bay}-${c.row}-0${c.tier}`;
+
+                return `
+                    <div onclick="locateContainerOnYardById('${c.id}')" 
+                        class="p-2.5 rounded-lg border transition cursor-pointer ${isSelected ? 'bg-sky-950/70 border-sky-500 shadow-md' : 'bg-slate-950/70 border-slate-800/90 hover:border-slate-600 hover:bg-slate-850'}">
+                        <div class="flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full ${meta.bg}"></span>
+                                <span class="font-mono font-bold text-xs text-white tracking-wide">${c.id}</span>
+                            </div>
+                            <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-semibold border border-slate-700">
+                                ${coord}
+                            </span>
+                        </div>
+                        <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                            <span>${c.size} · ${meta.short}</span>
+                            ${c.verified 
+                                ? '<span class="text-emerald-400 flex items-center gap-1"><i class="fa-solid fa-circle-check"></i>已核实</span>' 
+                                : '<span class="text-amber-400 flex items-center gap-1"><i class="fa-regular fa-clock"></i>待确认</span>'}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 在堆场中精准定位某个集装箱
+        function locateContainerOnYardById(id) {
+            const target = containers.find(c => c.id === id);
+            if (target) locateContainerOnYard(target, true);
+        }
+
+        function locateContainerOnYard(container, announce = true) {
+            currentBlock = container.block;
+            selectedStack = { block: container.block, bay: container.bay, row: container.row };
+            selectedContainerId = container.id;
+            highlightedContainerId = container.id;
+
+            updateBlockTabsUI();
+            renderYardGrid();
+            renderStackCrossSection();
+            renderDetailPanel();
+            renderContainerList(getFilteredContainers());
+
+            if (announce) {
+                showToast(`已定位箱号 ${container.id} → ${container.block}区-${container.bay}贝-${container.row}排-0${container.tier}层`, 'success');
+            }
+        }
+
+        // 6. 堆区切换与 2D 平面俯视图渲染
+        function selectBlock(blockKey) {
+            currentBlock = blockKey;
+            selectedStack = { block: blockKey, bay: '01', row: '01' };
+            const stackList = getStackContainers(blockKey, '01', '01');
+            selectedContainerId = stackList.length > 0 ? stackList[stackList.length - 1].id : null;
+
+            updateBlockTabsUI();
+            renderYardGrid();
+            renderStackCrossSection();
+            renderDetailPanel();
+        }
+
+        function updateBlockTabsUI() {
+            const blockObj = BLOCKS[currentBlock];
+            document.getElementById('current-block-title').textContent = `${blockObj.name} (俯视平面图)`;
+
+            document.querySelectorAll('.block-tab').forEach(btn => {
+                const b = btn.getAttribute('data-block');
+                if (b === currentBlock) {
+                    btn.className = 'block-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer bg-sky-600 text-white shadow';
+                } else {
+                    btn.className = 'block-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700';
+                }
+            });
+        }
+
+        function renderYardGrid() {
+            const blockObj = BLOCKS[currentBlock];
+            const container = document.getElementById('yard-grid-container');
+
+            // 构建表头：左上角标签 + 8个贝位列头
+            let html = `<div class="grid grid-cols-9 gap-2 items-center mb-2">`;
+            html += `<div class="text-center text-[11px] font-mono text-slate-500 bg-slate-950 py-1.5 rounded border border-slate-800">排 \\ 贝</div>`;
+            blockObj.bays.forEach(bay => {
+                const isBayActive = selectedStack.block === currentBlock && selectedStack.bay === bay;
+                html += `
+                    <div class="text-center py-1.5 rounded font-mono text-xs font-bold border ${isBayActive ? 'bg-sky-950/80 border-sky-500/60 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-300'}">
+                        BAY ${bay}
+                    </div>
+                `;
+            });
+            html += `</div>`;
+
+            // 构建 6 排 × 8 贝 的二维箱位矩阵
+            blockObj.rows.forEach(row => {
+                html += `<div class="grid grid-cols-9 gap-2 items-stretch mb-2">`;
+                // 排号标签
+                const isRowActive = selectedStack.block === currentBlock && selectedStack.row === row;
+                html += `
+                    <div class="flex flex-col items-center justify-center rounded font-mono text-xs font-bold border ${isRowActive ? 'bg-sky-950/80 border-sky-500/60 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-400'}">
+                        <span>ROW ${row}</span>
+                    </div>
+                `;
+
+                // 每个贝位的箱位单元格
+                blockObj.bays.forEach(bay => {
+                    const stack = getStackContainers(currentBlock, bay, row);
+                    const count = stack.length;
+                    const isSelectedSlot = selectedStack.block === currentBlock && selectedStack.bay === bay && selectedStack.row === row;
+                    const containsHighlighted = highlightedContainerId && stack.some(c => c.id === highlightedContainerId);
+                    const allVerified = count > 0 && stack.every(c => c.verified);
+                    const anyUnverified = count > 0 && stack.some(c => !c.verified);
+
+                    if (count === 0) {
+                        // 空箱位（虚线框）
+                        html += `
+                            <button onclick="handleSlotClick('${currentBlock}', '${bay}', '${row}')" 
+                                class="h-16 rounded-lg border border-dashed ${isSelectedSlot ? 'border-sky-400 bg-sky-950/30' : 'border-slate-700/80 bg-slate-950/40 hover:border-slate-500 hover:bg-slate-900'} flex flex-col items-center justify-center text-slate-600 transition cursor-pointer group">
+                                <span class="font-mono text-[10px] group-hover:text-slate-400">${bay}-${row}</span>
+                                <span class="text-[10px] text-slate-700 group-hover:text-slate-500">空位</span>
+                            </button>
+                        `;
+                    } else {
+                        const topBox = stack[count - 1];
+                        const meta = STATUS_META[topBox.status];
+                        // 生成 5 个小格代表 1~5 层堆叠高度条
+                        let tierDots = '';
+                        for (let t = 1; t <= 5; t++) {
+                            const boxAtT = stack.find(c => c.tier === t);
+                            if (boxAtT) {
+                                const tMeta = STATUS_META[boxAtT.status];
+                                tierDots += `<span class="h-1.5 flex-1 rounded-xs ${tMeta.bg}"></span>`;
+                            } else {
+                                tierDots += `<span class="h-1.5 flex-1 rounded-xs bg-slate-800"></span>`;
+                            }
+                        }
+
+                        // 批量盘点勾选状态徽章
+                        const batchCheckedCount = batchMode ? stack.filter(c => batchSelectedIds.has(c.id)).length : 0;
+
+                        html += `
+                            <button onclick="handleSlotClick('${currentBlock}', '${bay}', '${row}')" 
+                                class="h-16 rounded-lg border p-1.5 flex flex-col justify-between text-left transition relative cursor-pointer container-ribbed
+                                ${containsHighlighted ? 'slot-located' : ''}
+                                ${isSelectedSlot ? 'ring-2 ring-sky-400 border-sky-300 bg-slate-800' : 'border-slate-700 bg-slate-850 hover:border-slate-500'}">
+                                
+                                <div class="flex items-center justify-between w-full">
+                                    <span class="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded ${meta.bg} text-white shadow-xs">
+                                        ${count}层
+                                    </span>
+                                    ${allVerified 
+                                        ? '<i class="fa-solid fa-circle-check text-emerald-400 text-xs" title="整栈已核实"></i>' 
+                                        : '<i class="fa-solid fa-circle-exclamation text-amber-400 text-xs" title="含待核实集装箱"></i>'}
+                                </div>
+
+                                <div class="font-mono text-[10px] text-slate-200 truncate w-full font-semibold" title="顶层箱号: ${topBox.id}">
+                                    ${topBox.id.slice(0, 4)}<span class="text-slate-400">${topBox.id.slice(4, 7)}</span>
+                                </div>
+
+                                <!-- 5层迷你堆叠高度指示条 -->
+                                <div class="flex items-center gap-0.5 w-full">
+                                    ${tierDots}
+                                </div>
+
+                                ${batchMode && batchCheckedCount > 0 ? `
+                                    <span class="absolute -top-1.5 -right-1.5 bg-amber-400 text-slate-950 font-mono font-bold text-[10px] w-4 h-4 rounded-full flex items-center justify-center shadow">
+                                        ${batchCheckedCount}
+                                    </span>
+                                ` : ''}
+                            </button>
+                        `;
+                    }
+                });
+                html += `</div>`;
+            });
+
+            container.innerHTML = html;
+        }
+
+        // 点击俯视图某个箱位单元格
+        function handleSlotClick(block, bay, row) {
+            selectedStack = { block, bay, row };
+            const stack = getStackContainers(block, bay, row);
+
+            if (batchMode && stack.length > 0) {
+                // 批量盘点模式下，自动切换该栈中所有未确认集装箱的选中状态
+                const unverifiedInStack = stack.filter(c => !c.verified);
+                if (unverifiedInStack.length > 0) {
+                    const allAlreadySelected = unverifiedInStack.every(c => batchSelectedIds.has(c.id));
+                    unverifiedInStack.forEach(c => {
+                        if (allAlreadySelected) batchSelectedIds.delete(c.id);
+                        else batchSelectedIds.add(c.id);
+                    });
+                    updateBatchCounter();
+                } else {
+                    showToast('该箱位所有集装箱均已完成在位确认', 'info');
+                }
+            }
+
+            if (stack.length > 0) {
+                // 若当前选中的集装箱不在该栈，默认选中最顶层集装箱
+                if (!stack.some(c => c.id === selectedContainerId)) {
+                    selectedContainerId = stack[stack.length - 1].id;
+                }
+            } else {
+                selectedContainerId = null;
+            }
+
+            renderYardGrid();
+            renderStackCrossSection();
+            renderDetailPanel();
+            renderContainerList(getFilteredContainers());
+        }
+
+        // 7. 渲染垂直堆叠切面图 (Tier 5 -> Tier 1)
+        function renderStackCrossSection() {
+            const { block, bay, row } = selectedStack;
+            const stack = getStackContainers(block, bay, row);
+
+            document.getElementById('stack-coord-badge').textContent = `${block}区 - ${bay}贝 - ${row}排`;
+            document.getElementById('stack-summary-text').textContent = `当前栈高: ${stack.length} / 5 层`;
+            document.getElementById('bay-overview-label').textContent = `${block}-${bay}贝`;
+
+            const tiersEl = document.getElementById('stack-tiers-container');
+            let html = '';
+
+            // 从第 5 层向下渲染到第 1 层
+            for (let tier = 5; tier >= 1; tier--) {
+                const box = stack.find(c => c.tier === tier);
+                if (box) {
+                    const meta = STATUS_META[box.status];
+                    const isSelected = box.id === selectedContainerId;
+                    const isHighlighted = box.id === highlightedContainerId;
+                    // 计算上方压箱数量（翻箱提示）
+                    const boxesAbove = stack.filter(c => c.tier > tier).length;
+
+                    html += `
+                        <div onclick="selectContainerFromTier('${box.id}')" 
+                            class="h-12 rounded-lg border-2 px-3 flex items-center justify-between transition cursor-pointer container-ribbed
+                            ${isSelected ? 'border-amber-400 bg-slate-800 shadow-lg shadow-amber-500/15 scale-[1.01]' : `${meta.border} bg-slate-900 hover:bg-slate-850`}
+                            ${isHighlighted ? 'ring-2 ring-yellow-300' : ''}">
+                            
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-black/40 text-slate-300 border border-slate-700 shrink-0">
+                                    TIER 0${tier}
+                                </span>
+                                <span class="w-2.5 h-2.5 rounded-full ${meta.bg} shrink-0"></span>
+                                <span class="font-mono font-bold text-sm text-white tracking-wider truncate">${box.id}</span>
+                                <span class="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded border ${meta.badge}">
+                                    ${box.size} · ${meta.label}
+                                </span>
+                            </div>
+
+                            <div class="flex items-center gap-2 shrink-0 text-xs">
+                                ${boxesAbove > 0 
+                                    ? `<span class="hidden md:inline-flex items-center gap-1 text-[11px] text-amber-400 bg-amber-950/60 border border-amber-500/30 px-2 py-0.5 rounded" title="提此箱需先移走上方${boxesAbove}个箱">
+                                        <i class="fa-solid fa-layer-group"></i>上方压${boxesAbove}箱
+                                       </span>` 
+                                    : `<span class="hidden md:inline-flex items-center gap-1 text-[11px] text-emerald-400 bg-emerald-950/50 border border-emerald-500/30 px-2 py-0.5 rounded">
+                                        <i class="fa-solid fa-arrow-up-from-bracket"></i>可直接吊离
+                                       </span>`}
+                                
+                                ${box.verified 
+                                    ? '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-medium"><i class="fa-solid fa-check mr-1"></i>已核实</span>' 
+                                    : '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px] font-medium"><i class="fa-regular fa-clock mr-1"></i>待核实</span>'}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    html += `
+                        <div class="h-10 rounded-lg border border-dashed border-slate-800 bg-slate-900/30 px-3 flex items-center justify-between text-slate-600 text-xs">
+                            <span class="font-mono text-[11px]">TIER 0${tier}</span>
+                            <span class="text-[11px]">— 空置层位 —</span>
+                        </div>
+                    `;
+                }
+            }
+            tiersEl.innerHTML = html;
+
+            // 更新翻箱预警栏
+            const warnBox = document.getElementById('rehandle-warning-box');
+            const selectedBox = stack.find(c => c.id === selectedContainerId);
+            if (selectedBox) {
+                const aboveCount = stack.filter(c => c.tier > selectedBox.tier).length;
+                warnBox.classList.remove('hidden');
+                warnBox.classList.add('flex');
+                if (aboveCount > 0) {
+                    warnBox.className = 'flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs';
+                    document.getElementById('rehandle-warning-text').textContent = `翻箱预警：提箱 ${selectedBox.id} 需先翻倒上方 ${aboveCount} 个集装箱`;
+                } else {
+                    warnBox.className = 'flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs';
+                    document.getElementById('rehandle-warning-text').textContent = `直提通道：${selectedBox.id} 位于栈顶，龙门吊可直接抓箱出运`;
+                }
+            } else {
+                warnBox.classList.add('hidden');
+                warnBox.classList.remove('flex');
+            }
+
+            // 渲染右侧“同贝位 01~06 排高度概览”小柱状图
+            const miniProfileEl = document.getElementById('bay-mini-profile');
+            miniProfileEl.innerHTML = BLOCKS[block].rows.map(r => {
+                const rStack = getStackContainers(block, bay, r);
+                const isCurrentRow = r === row;
+                let blocksHtml = '';
+                for (let t = 5; t >= 1; t--) {
+                    const b = rStack.find(c => c.tier === t);
+                    if (b) {
+                        blocksHtml += `<div class="w-full h-3 rounded-xs ${STATUS_META[b.status].bg}"></div>`;
+                    } else {
+                        blocksHtml += `<div class="w-full h-3 rounded-xs bg-slate-800/40"></div>`;
+                    }
+                }
+                return `
+                    <button onclick="handleSlotClick('${block}', '${bay}', '${r}')" 
+                        class="flex flex-col items-center gap-1 p-1 rounded transition cursor-pointer ${isCurrentRow ? 'bg-amber-500/20 ring-1 ring-amber-400' : 'hover:bg-slate-800'}">
+                        <div class="w-full flex flex-col gap-0.5">${blocksHtml}</div>
+                        <span class="font-mono text-[10px] ${isCurrentRow ? 'text-amber-300 font-bold' : 'text-slate-400'}">${r}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectContainerFromTier(id) {
+            selectedContainerId = id;
+            renderStackCrossSection();
+            renderDetailPanel();
+            renderContainerList(getFilteredContainers());
+        }
+
+        // 8. 渲染右侧集装箱详细档案与确认操作面板
+        function renderDetailPanel() {
+            const body = document.getElementById('detail-panel-body');
+            const badge = document.getElementById('detail-verify-badge');
+            const container = containers.find(c => c.id === selectedContainerId);
+
+            if (!container) {
+                badge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-400';
+                badge.textContent = '空箱位';
+                body.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center py-12 px-4 space-y-3">
+                        <div class="w-14 h-14 rounded-2xl bg-slate-850 border border-slate-800 flex items-center justify-center text-slate-500 text-2xl">
+                            <i class="fa-solid fa-vector-square"></i>
+                        </div>
+                        <div class="space-y-1">
+                            <h4 class="text-sm font-bold text-slate-300">当前箱位暂无集装箱</h4>
+                            <p class="text-xs text-slate-500">坐标 <span class="font-mono text-sky-400">${selectedStack.block}区-${selectedStack.bay}贝-${selectedStack.row}排</span> 为可用空位，您可点击右上角“新增入场”分配集装箱至此位置。</p>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            const meta = STATUS_META[container.status];
+            const fullCoord = `${container.block}区 - ${container.bay}贝 - ${container.row}排 - 0${container.tier}层`;
+            const shortCoord = `${container.block}-${container.bay}-${container.row}-0${container.tier}`;
+
+            if (container.verified) {
+                badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                badge.innerHTML = '<i class="fa-solid fa-circle-check mr-1"></i>已确认在位';
+            } else {
+                badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse';
+                badge.innerHTML = '<i class="fa-regular fa-clock mr-1"></i>待现场核验';
+            }
+
+            body.innerHTML = `
+                <!-- 顶部箱号与坐标主卡片 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3 relative overflow-hidden">
+                    <div class="absolute top-0 left-0 w-1.5 h-full ${meta.bg}"></div>
+                    <div class="flex items-start justify-between pl-2">
+                        <div>
+                            <div class="text-[11px] text-slate-400">集装箱编号 (Container No.)</div>
+                            <div class="flex items-center gap-2 mt-0.5">
+                                <span class="font-mono text-lg font-bold text-white tracking-wider">${container.id}</span>
+                                <button onclick="copyText('${container.id}')" title="复制箱号" class="text-slate-400 hover:text-sky-400 text-xs cursor-pointer">
+                                    <i class="fa-regular fa-copy"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${meta.badge}">
+                            ${meta.label}
+                        </span>
+                    </div>
+
+                    <!-- 醒目物理坐标框 -->
+                    <div class="ml-2 bg-slate-900 border border-sky-500/30 rounded-lg p-2.5 flex items-center justify-between">
+                        <div>
+                            <div class="text-[10px] text-sky-400 uppercase font-semibold">精确堆场物理坐标 (区-贝-排-层)</div>
+                            <div class="font-mono text-sm font-bold text-amber-300 mt-0.5">${fullCoord}</div>
+                        </div>
+                        <button onclick="copyText('${shortCoord}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs cursor-pointer" title="复制简码">
+                            ${shortCoord}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 现场在位确认核心操作按钮 -->
+                <div class="space-y-2">
+                    ${container.verified ? `
+                        <div class="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-3 text-xs space-y-1">
+                            <div class="flex items-center justify-between text-emerald-300 font-semibold">
+                                <span><i class="fa-solid fa-shield-check mr-1.5"></i>位置已人工/终端核实无误</span>
+                                <button onclick="toggleVerifyStatus('${container.id}')" class="text-[11px] text-slate-400 hover:text-amber-300 underline cursor-pointer">撤销核实</button>
+                            </div>
+                            <div class="text-slate-400 text-[11px] flex justify-between pt-1">
+                                <span>核验人: ${container.verifiedBy}</span>
+                                <span class="font-mono">${container.verifiedAt}</span>
+                            </div>
+                        </div>
+                    ` : `
+                        <button onclick="confirmSingleLocation('${container.id}')" 
+                            class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition cursor-pointer">
+                            <i class="fa-solid fa-location-crosshairs text-sm"></i>
+                            <span>确认集装箱在位 (Confirm Location)</span>
+                        </button>
+                    `}
+
+                    <!-- 移箱调位 & 提箱出闸 -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="openRelocateModal('${container.id}')" 
+                            class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 font-medium text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+                            <i class="fa-solid fa-dolly"></i>
+                            <span>移箱 / 调位</span>
+                        </button>
+                        <button onclick="gateOutContainer('${container.id}')" 
+                            class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-300 font-medium text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+                            <i class="fa-solid fa-truck-fast"></i>
+                            <span>提箱出闸</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 详细技术参数表 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5 text-xs">
+                    <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800 pb-1.5">
+                        集装箱作业与单证属性
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-y-2.5 gap-x-2">
+                        <div>
+                            <div class="text-slate-500 text-[11px]">箱型尺寸 / ISO</div>
+                            <div class="font-mono font-semibold text-slate-200 mt-0.5">${container.size} (${container.iso})</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-500 text-[11px]">箱货总重 (VGM)</div>
+                            <div class="font-mono font-semibold text-slate-200 mt-0.5">${container.weight}</div>
+                        </div>
+                        <div class="col-span-2">
+                            <div class="text-slate-500 text-[11px]">持箱人 / 船公司</div>
+                            <div class="font-semibold text-slate-200 mt-0.5">${container.owner}</div>
+                        </div>
+                        <div class="col-span-2">
+                            <div class="text-slate-500 text-[11px]">配载船名 / 航次</div>
+                            <div class="font-mono text-sky-300 mt-0.5">${container.vessel}</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-500 text-[11px]">提单号 (B/L)</div>
+                            <div class="font-mono text-slate-200 mt-0.5">${container.bl}</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-500 text-[11px]">目的港 (POD)</div>
+                            <div class="text-slate-200 mt-0.5">${container.pod}</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-500 text-[11px]">进场时间 (Gate-In)</div>
+                            <div class="font-mono text-slate-300 mt-0.5">${container.gateInTime}</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-500 text-[11px]">在场堆存天数</div>
+                            <div class="font-mono font-bold mt-0.5 ${container.days >= 5 ? 'text-amber-400' : 'text-slate-200'}">
+                                ${container.days} 天 ${container.days >= 5 ? '(超期预警)' : ''}
+                            </div>
+                        </div>
+                    </div>
+
+                    ${container.temp ? `
+                        <div class="mt-2 p-2 rounded-lg bg-cyan-950/60 border border-cyan-500/30 flex items-center justify-between text-cyan-300">
+                            <span><i class="fa-solid fa-snowflake mr-1.5"></i>冷机设定温度</span>
+                            <span class="font-mono font-bold">${container.temp} (供电正常)</span>
+                        </div>
+                    ` : ''}
+
+                    ${container.dgClass ? `
+                        <div class="mt-2 p-2 rounded-lg bg-rose-950/60 border border-rose-500/40 flex items-center gap-2 text-rose-300">
+                            <i class="fa-solid fa-radiation text-rose-400"></i>
+                            <span>${container.dgClass}</span>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        // 9. 确认在位 & 批量盘点功能
+        function getCurrentTimestamp() {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            return `2026-11-28 ${hh}:${mm}`;
+        }
+
+        function confirmSingleLocation(id) {
+            const c = containers.find(item => item.id === id);
+            if (!c) return;
+            c.verified = true;
+            c.verifiedBy = '当前调度员 (中控台)';
+            c.verifiedAt = getCurrentTimestamp();
+            batchSelectedIds.delete(id);
+
+            refreshAllViews();
+            showToast(`已确认 ${c.id} 在位 (${c.block}-${c.bay}-${c.row}-0${c.tier})`, 'success');
+        }
+
+        function toggleVerifyStatus(id) {
+            const c = containers.find(item => item.id === id);
+            if (!c) return;
+            c.verified = false;
+            c.verifiedBy = null;
+            c.verifiedAt = null;
+            refreshAllViews();
+            showToast(`已将 ${c.id} 重置为待核验状态`, 'info');
+        }
+
+        function toggleBatchMode() {
+            batchMode = !batchMode;
+            batchSelectedIds.clear();
+            const btn = document.getElementById('batch-mode-btn');
+            const text = document.getElementById('batch-mode-text');
+            const toolbar = document.getElementById('batch-toolbar');
+
+            if (batchMode) {
+                btn.className = 'px-2.5 py-1 rounded-lg border border-amber-400 bg-amber-500 text-slate-950 font-bold transition flex items-center gap-1.5 cursor-pointer shadow';
+                text.textContent = '批量盘点模式: 开';
+                toolbar.classList.remove('hidden');
+            } else {
+                btn.className = 'px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-medium transition flex items-center gap-1.5 cursor-pointer';
+                text.textContent = '批量盘点模式: 关';
+                toolbar.classList.add('hidden');
+            }
+            updateBatchCounter();
+            renderYardGrid();
+        }
+
+        function updateBatchCounter() {
+            document.getElementById('batch-selected-count').textContent = batchSelectedIds.size;
+        }
+
+        function selectAllUnverifiedInBlock() {
+            containers
+                .filter(c => c.block === currentBlock && !c.verified)
+                .forEach(c => batchSelectedIds.add(c.id));
+            updateBatchCounter();
+            renderYardGrid();
+            showToast(`已全选 ${currentBlock}区 共 ${batchSelectedIds.size} 个待核验集装箱`, 'info');
+        }
+
+        function confirmBatchSelected() {
+            if (batchSelectedIds.size === 0) {
+                showToast('请先在堆场平面图中点击选择待核验的箱位', 'warning');
+                return;
+            }
+            const ts = getCurrentTimestamp();
+            let count = 0;
+            batchSelectedIds.forEach(id => {
+                const c = containers.find(item => item.id === id);
+                if (c && !c.verified) {
+                    c.verified = true;
+                    c.verifiedBy = '当前调度员 (批量盘点)';
+                    c.verifiedAt = ts;
+                    count++;
+                }
+            });
+            batchSelectedIds.clear();
+            updateBatchCounter();
+            refreshAllViews();
+            showToast(`批量盘点完成！已一次性核实 ${count} 个集装箱位置`, 'success');
+        }
+
+        // 10. 移箱 / 调位 (Relocate) 逻辑与物理防悬空校验
+        let relocatingContainerId = null;
+
+        function openRelocateModal(id) {
+            const c = containers.find(item => item.id === id);
+            if (!c) return;
+            relocatingContainerId = id;
+            document.getElementById('reloc-container-id').textContent = c.id;
+            document.getElementById('reloc-current-pos').textContent = `${c.block}区 - ${c.bay}贝 - ${c.row}排 - 0${c.tier}层`;
+
+            document.getElementById('reloc-block').value = c.block;
+            document.getElementById('reloc-bay').value = c.bay;
+            document.getElementById('reloc-row').value = c.row;
+            updateRelocateTierSuggestion();
+
+            const modal = document.getElementById('relocate-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeRelocateModal() {
+            const modal = document.getElementById('relocate-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            relocatingContainerId = null;
+        }
+
+        function updateRelocateTierSuggestion() {
+            const b = document.getElementById('reloc-block').value;
+            const bay = document.getElementById('reloc-bay').value;
+            const row = document.getElementById('reloc-row').value;
+
+            const stack = getStackContainers(b, bay, row).filter(c => c.id !== relocatingContainerId);
+            const suggestedTier = Math.min(5, stack.length + 1);
+            document.getElementById('reloc-tier').value = String(suggestedTier);
+
+            const msgEl = document.getElementById('reloc-validation-msg');
+            if (stack.length >= 5) {
+                msgEl.className = 'text-xs px-3 py-2 rounded-lg bg-rose-950/70 border border-rose-500/40 text-rose-300 flex items-center gap-2';
+                msgEl.innerHTML = `<i class="fa-solid fa-circle-xmark text-rose-400"></i><span>该箱位已达最大堆高 5 层，请选择其他箱位！</span>`;
+            } else {
+                msgEl.className = 'text-xs px-3 py-2 rounded-lg bg-emerald-950/50 border border-emerald-500/30 text-emerald-300 flex items-center gap-2';
+                msgEl.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400"></i><span>推荐落箱层高：第 0${suggestedTier} 层（当前已有 ${stack.length} 层）。</span>`;
+            }
+        }
+
+        function executeRelocate() {
+            const c = containers.find(item => item.id === relocatingContainerId);
+            if (!c) return;
+
+            const newBlock = document.getElementById('reloc-block').value;
+            const newBay = document.getElementById('reloc-bay').value;
+            const newRow = document.getElementById('reloc-row').value;
+            const newTier = parseInt(document.getElementById('reloc-tier').value, 10);
+
+            // 检查原位置上方是否压有其他集装箱
+            const oldAbove = containers.filter(item => item.block === c.block && item.bay === c.bay && item.row === c.row && item.tier > c.tier);
+            if (oldAbove.length > 0) {
+                showToast(`无法直接移箱：该箱上方还压有 ${oldAbove.length} 个集装箱，请先移走顶层箱！`, 'error');
+                return;
+            }
+
+            // 检查目标箱位堆叠与防悬空
+            const targetStack = getStackContainers(newBlock, newBay, newRow).filter(item => item.id !== c.id);
+            if (targetStack.length >= 5) {
+                showToast('目标箱位已满 5 层，无法继续叠放！', 'error');
+                return;
+            }
+            if (newTier !== targetStack.length + 1) {
+                showToast(`物理防悬空校验失败：目标位当前有 ${targetStack.length} 层，必须放置在第 0${targetStack.length + 1} 层！`, 'error');
+                return;
+            }
+
+            // 执行位置更新
+            c.block = newBlock;
+            c.bay = newBay;
+            c.row = newRow;
+            c.tier = newTier;
+            c.verified = true;
+            c.verifiedBy = '龙门吊调度指令';
+            c.verifiedAt = getCurrentTimestamp();
+
+            closeRelocateModal();
+            locateContainerOnYard(c, false);
+            showToast(`移箱成功：${c.id} 已调位至 ${newBlock}区-${newBay}贝-${newRow}排-0${newTier}层`, 'success');
+        }
+
+        // 11. 提箱出闸 (Gate Out)
+        function gateOutContainer(id) {
+            const c = containers.find(item => item.id === id);
+            if (!c) return;
+
+            // 校验上方是否压箱
+            const above = containers.filter(item => item.block === c.block && item.bay === c.bay && item.row === c.row && item.tier > c.tier);
+            if (above.length > 0) {
+                showToast(`提箱受阻：${c.id} 上方还有 ${above.length} 层集装箱压顶，需先进行翻箱作业！`, 'error');
+                return;
+            }
+
+            containers = containers.filter(item => item.id !== id);
+            const remainingInStack = getStackContainers(c.block, c.bay, c.row);
+            selectedContainerId = remainingInStack.length > 0 ? remainingInStack[remainingInStack.length - 1].id : null;
+
+            refreshAllViews();
+            showToast(`集装箱 ${c.id} 已完成提箱出闸核销`, 'info');
+        }
+
+        // 12. 新增入场 (Gate In)
+        function openGateInModal() {
+            // 生成随机建议箱号
+            const randNum = Math.floor(1000000 + Math.random() * 8999999);
+            document.getElementById('gi-id').value = `COSU${randNum}`;
+            autoRecommendSlot();
+            const modal = document.getElementById('gatein-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeGateInModal() {
+            const modal = document.getElementById('gatein-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function autoRecommendSlot() {
+            const status = document.getElementById('gi-status').value;
+            const targetBlock = status === 'EMPTY' ? 'B' : (status === 'REEFER' ? 'C' : (status === 'DANGER' ? 'D' : 'A'));
+            document.getElementById('gi-block').value = targetBlock;
+
+            const blockObj = BLOCKS[targetBlock];
+            for (const bay of blockObj.bays) {
+                for (const row of blockObj.rows) {
+                    if (getStackContainers(targetBlock, bay, row).length < 4) {
+                        document.getElementById('gi-bay').value = bay;
+                        document.getElementById('gi-row').value = row;
+                        return;
+                    }
+                }
+            }
+        }
+
+        function executeGateIn() {
+            const rawId = document.getElementById('gi-id').value.trim().toUpperCase();
+            if (!/^[A-Z]{4}\d{7}$/.test(rawId)) {
+                showToast('请输入标准集装箱号格式（4位大写字母 + 7位数字，如 COSU6189024）', 'error');
+                return;
+            }
+            if (containers.some(c => c.id === rawId)) {
+                showToast(`箱号 ${rawId} 已在堆场中，请勿重复登记！`, 'error');
+                return;
+            }
+
+            const block = document.getElementById('gi-block').value;
+            const bay = document.getElementById('gi-bay').value;
+            const row = document.getElementById('gi-row').value;
+            const stack = getStackContainers(block, bay, row);
+
+            if (stack.length >= 5) {
+                showToast(`${block}区-${bay}贝-${row}排 已达最大堆高 5 层，请选择其他箱位！`, 'error');
+                return;
+            }
+
+            const [size, iso] = document.getElementById('gi-size').value.split('|');
+            const status = document.getElementById('gi-status').value;
+            const owner = document.getElementById('gi-owner').value;
+            const vessel = document.getElementById('gi-vessel').value.trim() || 'PENDING VESSEL';
+            const pod = document.getElementById('gi-pod').value.trim() || 'CNSHA (上海)';
+
+            const newContainer = {
+                id: rawId,
+                block,
+                bay,
+                row,
+                tier: stack.length + 1,
+                status,
+                size,
+                iso,
+                owner,
+                vessel,
+                bl: `BL${rawId.slice(0, 3)}${Math.floor(100000 + Math.random() * 899999)}`,
+                pod,
+                weight: status === 'EMPTY' ? '3.8 T (空箱)' : '24.5 T',
+                temp: status === 'REEFER' ? '-18.0°C' : null,
+                dgClass: status === 'DANGER' ? '危险品申报待核验' : null,
+                days: 1,
+                gateInTime: getCurrentTimestamp(),
+                verified: true,
+                verifiedBy: '闸口OCR自动识别',
+                verifiedAt: getCurrentTimestamp()
+            };
+
+            containers.unshift(newContainer);
+            closeGateInModal();
+            locateContainerOnYard(newContainer, false);
+            showToast(`入场成功！${rawId} 已落箱至 ${block}区-${bay}贝-${row}排-0${newContainer.tier}层`, 'success');
+        }
+
+        // 13. 通用工具函数：刷新所有视图、复制文本、自定义消息提示
+        function refreshAllViews() {
+            renderStats();
+            renderContainerList(getFilteredContainers());
+            renderYardGrid();
+            renderStackCrossSection();
+            renderDetailPanel();
+        }
+
+        function copyText(text) {
+            const tempInput = document.createElement('input');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast(`已复制: ${text}`, 'info');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const styles = {
+                success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+                error:   'bg-rose-950/95 border-rose-500/60 text-rose-200',
+                warning: 'bg-amber-950/95 border-amber-500/60 text-amber-200',
+                info:    'bg-slate-900/95 border-sky-500/50 text-sky-200'
+            };
+            const icons = {
+                success: 'fa-circle-check text-emerald-400',
+                error:   'fa-circle-xmark text-rose-400',
+                warning: 'fa-triangle-exclamation text-amber-400',
+                info:    'fa-circle-info text-sky-400'
+            };
+
+            toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-2xl text-xs font-medium flex items-center gap-2.5 transition-all duration-300 translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-sm"></i><span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // 页面加载完成初始化
+        window.onload = function () {
+            initMockData();
+            updateBlockTabsUI();
+            refreshAllViews();
+        };
+    </script>
+</body>
+</html>
