@@ -1,0 +1,2034 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Al Majma'ah 自由网格CAD集装箱堆场管理系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+            background-color: #080c14;
+            color: #e2e8f0;
+            user-select: none;
+        }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+        /* 集装箱金属瓦楞质感 */
+        .container-rib {
+            background-image: repeating-linear-gradient(
+                90deg,
+                rgba(255, 255, 255, 0.04) 0px,
+                rgba(255, 255, 255, 0.04) 3px,
+                transparent 3px,
+                transparent 8px
+            );
+        }
+
+        /* 过道斜纹 */
+        .aisle-pattern {
+            background-image: repeating-linear-gradient(
+                -45deg,
+                rgba(148, 163, 184, 0.08) 0px,
+                rgba(148, 163, 184, 0.08) 6px,
+                transparent 6px,
+                transparent 12px
+            );
+        }
+
+        /* 堆场外斜线 */
+        .outside-pattern {
+            background-image: repeating-linear-gradient(
+                45deg,
+                rgba(15, 23, 42, 0.9) 0px,
+                rgba(15, 23, 42, 0.9) 4px,
+                rgba(30, 41, 59, 0.4) 4px,
+                rgba(30, 41, 59, 0.4) 8px
+            );
+        }
+
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ==================== 1. 顶部主控栏 ==================== -->
+    <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-40 shadow-xl">
+        <div class="max-w-[1920px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- 标题 + 顶部堆场利用率 KPI -->
+            <div class="flex items-center gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-md">
+                        <i class="fa-solid fa-border-all text-base"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-sm sm:text-base font-extrabold text-white tracking-tight">Al Majma'ah 自由网格CAD集装箱堆场</h1>
+                            <span class="hidden xl:inline-block px-2 py-0.5 rounded bg-cyan-950 border border-cyan-700/60 text-[10px] font-mono text-cyan-300">20HQ=2格 · 40HQ/42G1/45G1=4格(大箱)</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400">左栏快速检索定位 · 中间CAD自由网格圈箱 · 右栏实时核验与内置木箱取用</p>
+                    </div>
+                </div>
+
+                <!-- 顶部堆场容量与利用率指标卡 -->
+                <div class="hidden md:flex items-center gap-4 bg-slate-950/90 border border-slate-800 rounded-xl px-3.5 py-1.5 text-xs">
+                    <div>
+                        <span class="text-[10px] text-slate-400 block">在场箱量 / 叠放容量</span>
+                        <span class="font-mono font-bold text-white"><strong id="kpi-containers" class="text-cyan-400">0</strong> / <span id="kpi-capacity">0</span> 箱位</span>
+                    </div>
+                    <div class="w-px h-6 bg-slate-800"></div>
+                    <div>
+                        <span class="text-[10px] text-slate-400 block">当前堆场利用率</span>
+                        <div class="flex items-center gap-2">
+                            <strong id="kpi-util-pct" class="font-mono text-amber-400">0.0%</strong>
+                            <div class="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                <div id="kpi-util-bar" class="h-full bg-gradient-to-r from-amber-400 to-cyan-400 transition-all" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 顶部工具按钮 -->
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <button id="undo-btn" onclick="undoLastAction()" disabled
+                    class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-amber-300 font-semibold flex items-center gap-1.5 cursor-pointer"
+                    title="1年内最多可连续撤回 1000 步 (Ctrl+Z)">
+                    <i class="fa-solid fa-rotate-left"></i>
+                    <span>撤回</span>
+                    <span id="undo-count" class="hidden px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">0/1000</span>
+                </button>
+
+                <button onclick="openBatchExpandModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-600/50 text-cyan-300 font-semibold flex items-center gap-1.5 cursor-pointer" title="一次性向东南西北四个方向批量增加行列">
+                    <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
+                    <span>批量加行加列</span>
+                </button>
+
+                <button onclick="exportAllToExcel()"
+                    class="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold flex items-center gap-1.5 shadow-lg shadow-emerald-500/25 cursor-pointer">
+                    <i class="fa-solid fa-download"></i>
+                    <span>一键导出全部台账 (Excel)</span>
+                    <span id="unsaved-badge" class="hidden ml-1 px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 text-[10px] font-mono animate-pulse"></span>
+                </button>
+
+                <button onclick="resetToSketchedLayout()"
+                    class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 border border-slate-700 text-slate-300 hover:text-rose-200 font-semibold cursor-pointer"
+                    title="恢复为手绘图初始网格布局">
+                    重置初始网格
+                </button>
+            </div>
+        </div>
+
+        <!-- 状态与操作说明栏 -->
+        <div class="bg-slate-950 border-t border-slate-800 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="flex flex-wrap items-center gap-4">
+                <span class="text-slate-400">画布尺寸：<strong id="stat-grid-size" class="text-white font-mono">20 × 22</strong> 格</span>
+                <span class="text-slate-400">已圈集装箱位：<strong id="stat-slots" class="text-cyan-400 font-mono">0</strong> 处</span>
+                <span class="text-slate-400">在场集装箱总数：<strong id="stat-containers" class="text-blue-400 font-mono">0</strong> 个</span>
+                <span class="text-slate-400">箱内木箱在库：<strong id="stat-crates" class="text-violet-400 font-mono">0</strong> 项</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-slate-400">
+                <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-xs bg-cyan-900 border border-cyan-400 inline-block"></i>4格=45G1/42G1/40HQ(大箱)</span>
+                <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-xs bg-amber-900 border border-amber-400 inline-block"></i>2格=20HQ/20GP/22G1(小箱)</span>
+                <span class="flex items-center gap-1"><span class="px-1 rounded bg-emerald-500 text-slate-950 font-bold text-[9px]">门</span>箱门朝向</span>
+                <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-xs aisle-pattern border border-slate-600 inline-block"></i>过道</span>
+                <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-xs outside-pattern border border-slate-700 inline-block"></i>场外区域</span>
+            </div>
+        </div>
+    </header>
+    <!-- ==================== 4. 三栏控制台主体（左检索列表 + 中CAD自由网格 + 右档案详情核验） ==================== -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- 左侧栏：箱号检索与坐标定位 -->
+        <aside class="w-full lg:w-[300px] xl:w-[320px] bg-slate-900/95 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col shrink-0 lg:max-h-[calc(100vh-92px)]">
+            <div class="p-3.5 border-b border-slate-800 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-crosshairs"></i>
+                        <span>箱号检索与坐标定位</span>
+                    </span>
+                    <button onclick="resetLeftFilters()" class="text-[11px] text-slate-400 hover:text-cyan-300 cursor-pointer">重置条件</button>
+                </div>
+
+                <!-- 搜索框 -->
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                    <input type="text" id="search-input" oninput="handleSearch()"
+                        placeholder="输入箱号 / 船次批次 / 木箱 / 风机..."
+                        class="w-full bg-slate-950 border border-slate-700 focus:border-cyan-500 rounded-lg pl-8 pr-8 py-1.5 text-xs text-white placeholder-slate-500 outline-none">
+                    <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs cursor-pointer">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- 快捷船公司/前缀筛选标签 -->
+                <div class="flex flex-wrap items-center gap-1 text-[10px]">
+                    <span class="text-slate-500 mr-0.5">快搜:</span>
+                    <button onclick="quickSearchTag('OOLU')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-cyan-900 text-slate-300 font-mono cursor-pointer">OOLU</button>
+                    <button onclick="quickSearchTag('TGHU')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-cyan-900 text-slate-300 font-mono cursor-pointer">TGHU</button>
+                    <button onclick="quickSearchTag('UETU')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-cyan-900 text-slate-300 font-mono cursor-pointer">UETU</button>
+                    <button onclick="quickSearchTag('UACU')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-cyan-900 text-slate-300 font-mono cursor-pointer">UACU</button>
+                    <button onclick="quickSearchTag('有领用')" class="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700/50 text-emerald-300 cursor-pointer">✓有领用</button>
+                </div>
+
+                <!-- 下拉过滤条件 -->
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <select id="filter-spec" onchange="handleSearch()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 outline-none focus:border-cyan-500">
+                        <option value="ALL">全部箱型</option>
+                        <option value="45G1">45G1 (加长)</option>
+                        <option value="42G1">42G1 (标准)</option>
+                        <option value="40HQ">40HQ (高柜)</option>
+                        <option value="22G1">22G1 (20尺)</option>
+                        <option value="20HQ">20HQ (20尺)</option>
+                    </select>
+                    <select id="filter-verify" onchange="handleSearch()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 outline-none focus:border-cyan-500">
+                        <option value="ALL">全部核验状态</option>
+                        <option value="VERIFIED">已确认在位</option>
+                        <option value="UNVERIFIED">待人工确认</option>
+                        <option value="HAS_CRATES">含内置木箱</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 匹配集装箱列表头 -->
+            <div class="px-3.5 py-2 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between text-xs">
+                <span class="text-slate-400 font-semibold">匹配集装箱列表</span>
+                <span id="left-match-count" class="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 font-mono text-[11px] font-bold">0 箱</span>
+            </div>
+
+            <!-- 滚动列表 -->
+            <div id="left-container-list" class="flex-1 overflow-y-auto p-2.5 space-y-2 max-h-[260px] lg:max-h-none"></div>
+        </aside>
+
+        <!-- 中间主区域：自由网格 CAD 画布 -->
+        <main class="flex-1 overflow-auto p-3 sm:p-4 flex flex-col items-center bg-[#080c14]">
+            <!-- 移箱调位提示栏 -->
+            <div id="move-banner" class="hidden w-full max-w-[1400px] mb-2">
+                <div class="bg-amber-500/15 border border-amber-500 rounded-xl px-4 py-2 flex items-center justify-between gap-3 text-xs">
+                    <span id="move-banner-text" class="text-amber-200 font-semibold">正在移动集装箱，请直接点击目标集装箱位（未满3层即可落位）</span>
+                    <button onclick="cancelMove()" class="px-3 py-1 rounded-lg bg-slate-800 text-white font-bold cursor-pointer">取消移箱</button>
+                </div>
+            </div>
+
+            <!-- 方位指示标 -->
+            <div class="w-full max-w-[1400px] flex items-center justify-between text-xs text-slate-400 mb-2 px-1">
+                <span class="px-2.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-amber-300 font-bold"><i class="fa-solid fa-arrow-left mr-1"></i>南侧 (SOUTH)</span>
+                <span class="px-3 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 font-bold"><i class="fa-solid fa-arrow-up mr-1"></i>西侧后墙 (WEST) · 提示：空白格子按住左键拖拽框选 · 点击箱子右侧同步显示详情</span>
+                <span class="px-2.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-cyan-300 font-bold">北侧 (NORTH) <i class="fa-solid fa-arrow-right ml-1"></i></span>
+            </div>
+
+            <!-- 网格画布容器 -->
+            <div class="bg-slate-900/90 border-2 border-slate-700 rounded-2xl p-3 shadow-2xl overflow-auto max-w-full">
+                <div id="grid-board" class="relative select-none"></div>
+            </div>
+
+            <div class="w-full max-w-[1400px] flex items-center justify-center text-xs text-slate-400 mt-2">
+                <span class="px-3 py-0.5 rounded bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold"><i class="fa-solid fa-door-open mr-1"></i>东侧主入口方向 (EAST GATE)</span>
+            </div>
+        </main>
+
+        <!-- 右侧栏：集装箱档案与在位核验面板 -->
+        <aside class="w-full lg:w-[360px] xl:w-[390px] bg-slate-900/95 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col shrink-0 lg:max-h-[calc(100vh-92px)] overflow-y-auto">
+            <div id="right-inspector-panel" class="p-4 space-y-4 flex-1"></div>
+        </aside>
+    </div>
+
+    <!-- ==================== 2. 框选网格后的悬浮操作工具条 ==================== -->
+    <div id="selection-toolbar" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 border-2 border-cyan-500/70 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex flex-wrap items-center gap-2 text-xs">
+        <span id="sel-summary" class="font-mono font-bold text-cyan-300 mr-1">1 × 1 格</span>
+
+        <button onclick="openCreateBlockModal('40HQ')" class="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-box"></i>
+            <span>圈成集装箱位</span>
+        </button>
+
+        <button onclick="applyCellTerrain('aisle')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 font-bold flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-road"></i>
+            <span>设为过道</span>
+        </button>
+
+        <button onclick="applyCellTerrain('outside')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-400 font-bold flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-ban"></i>
+            <span>设为场外</span>
+        </button>
+
+        <button onclick="applyCellTerrain('yard')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-300 font-semibold cursor-pointer">
+            恢复场内空地
+        </button>
+
+        <button onclick="clearSelection()" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 flex items-center justify-center cursor-pointer" title="取消选择">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+
+    <!-- ==================== 5. 圈格新建集装箱位弹窗 ==================== -->
+    <div id="create-block-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-cyan-500/50 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                    <h3 class="text-base font-bold text-white"><i class="fa-solid fa-vector-square text-cyan-400 mr-1.5"></i>将框选格子设为集装箱位</h3>
+                    <p id="cb-grid-info" class="text-xs text-cyan-300 font-mono mt-0.5"></p>
+                </div>
+                <button onclick="closeCreateBlockModal()" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div class="space-y-3 text-xs">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-slate-300 block mb-1 font-semibold">集装箱规格 (自动匹配格数)</label>
+                        <select id="cb-spec" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 font-mono text-white outline-none focus:border-cyan-500">
+                            <option value="45G1">45G1 (4格长 · 大箱)</option>
+                            <option value="42G1">42G1 (4格长 · 大箱)</option>
+                            <option value="40HQ">40HQ (4格长 · 高柜)</option>
+                            <option value="40GP">40GP (4格长 · 普柜)</option>
+                            <option value="20HQ">20HQ (2格长 · 小高柜)</option>
+                            <option value="20GP">20GP (2格长 · 小普柜)</option>
+                            <option value="22G1">22G1 (2格长 · 20尺ISO)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-slate-300 block mb-1 font-semibold">箱门朝向 (标记“门”字)</label>
+                        <select id="cb-door" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-emerald-300 font-bold outline-none focus:border-cyan-500">
+                            <option value="bottom">朝下 (向东/主通道)</option>
+                            <option value="top">朝上 (向西/内侧)</option>
+                            <option value="left">朝左 (向南)</option>
+                            <option value="right">朝右 (向北)</option>
+                            <option value="none">暂不标门向</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-slate-300 block mb-1 font-semibold">首个集装箱号 *</label>
+                    <input type="text" id="cb-code" placeholder="如 OOLU8812345（若仅先画空箱位可留空）" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 font-mono uppercase text-white outline-none focus:border-cyan-500">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-slate-300 block mb-1 font-semibold">主装货物 / 颜色备注</label>
+                        <input type="text" id="cb-cargo" placeholder="如 大白 · 塔筒附件" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label class="text-slate-300 block mb-1 font-semibold">第几艘主机船 / 直发件</label>
+                        <input type="text" id="cb-batch" placeholder="如 第3艘主机船" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-200 outline-none focus:border-cyan-500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-800 text-xs">
+                <button onclick="closeCreateBlockModal()" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">取消</button>
+                <button onclick="confirmCreateBlock()" class="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold cursor-pointer">确认生成集装箱位</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 6. 集装箱位详情弹窗（1~3层叠加 + 内置木箱取用 + 改门向/拆格） ==================== -->
+    <div id="block-detail-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 hidden items-center justify-center p-3 sm:p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- 顶栏 -->
+            <div class="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span id="bd-grid-badge" class="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-mono text-xs font-bold">网格 (R3,C4) · 1×4格</span>
+                        <span id="bd-door-badge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold">门朝下</span>
+                        <button onclick="cycleBlockDoor()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] cursor-pointer">
+                            <i class="fa-solid fa-arrows-rotate mr-1"></i>旋转门向
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1">支持 1~3 层垂直叠放；点击下方集装箱可展开/管理其内部木箱及现场取用</p>
+                </div>
+                <button onclick="closeBlockDetailModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- 主体内容 -->
+            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+                <!-- 层级切换标签（1层 / 2层 / 3层 + 叠放按钮） -->
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                    <div id="bd-tier-tabs" class="flex flex-wrap items-center gap-1.5"></div>
+                    <button id="bd-add-tier-btn" onclick="openAddTierForm()" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer">
+                        + 向上叠放一层
+                    </button>
+                </div>
+
+                <!-- 折叠表单：在该箱位新增/叠放集装箱 -->
+                <div id="bd-add-tier-form" class="hidden bg-slate-950 border border-cyan-500/40 rounded-xl p-3.5 space-y-3 text-xs">
+                    <div class="font-bold text-cyan-300">在当前箱位落入集装箱</div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="text-slate-400 block mb-1">集装箱号 *</label>
+                            <input type="text" id="nt-code" placeholder="如 OOLU8812345" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono uppercase text-white outline-none">
+                        </div>
+                        <div>
+                            <label class="text-slate-400 block mb-1">箱型规格</label>
+                            <select id="nt-spec" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-white outline-none">
+                                <option value="45G1">45G1 (45尺加长)</option>
+                                <option value="40HQ">40HQ (40尺高柜)</option>
+                                <option value="40GP">40GP (40尺普柜)</option>
+                                <option value="42G1">42G1 (40尺ISO)</option>
+                                <option value="20HQ">20HQ (20尺高柜)</option>
+                                <option value="20GP">20GP (20尺普柜)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-slate-400 block mb-1">第几艘主机船/直发件</label>
+                            <input type="text" id="nt-batch" placeholder="如 第3艘主机船" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-amber-200 outline-none">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="text-slate-400 block mb-1">主装货物 / 颜色 *</label>
+                            <input type="text" id="nt-cargo" placeholder="如 大白 · 电气控制柜" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none">
+                        </div>
+                        <div>
+                            <label class="text-slate-400 block mb-1">对应风机机位 (WTG#)</label>
+                            <input type="text" id="nt-wtg" placeholder="如 WTG-46" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none">
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button onclick="document.getElementById('bd-add-tier-form').classList.add('hidden')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">取消</button>
+                        <button onclick="submitNewTierToBlock()" class="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold cursor-pointer">确认落位</button>
+                    </div>
+                </div>
+
+                <!-- 当前选中层集装箱的详情与内置木箱区 -->
+                <div id="bd-active-container-panel" class="space-y-4"></div>
+            </div>
+
+            <!-- 底栏：解散网格盒子 -->
+            <div class="px-5 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs">
+                <span class="text-slate-500">如需重新划分网格，可先清空集装箱后解散此箱位</span>
+                <button onclick="dissolveActiveBlock()" class="px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-700/50 text-rose-300 font-semibold cursor-pointer">
+                    <i class="fa-solid fa-border-none mr-1"></i>拆散还原为空网格
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 7. 现场取用领出弹窗 ==================== -->
+    <div id="pick-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-emerald-500/40 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="text-base font-bold text-white"><i class="fa-solid fa-hand-holding-box text-emerald-400 mr-1.5"></i>现场取用领出内置木箱</h3>
+                <button onclick="closePickModal()" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+                <div class="text-slate-400">目标木箱与当前在箱余量：</div>
+                <div id="pick-item-title" class="text-sm font-bold text-amber-300"></div>
+            </div>
+
+            <div class="space-y-3 text-xs">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-slate-300 block mb-1 font-semibold">本次取用数量 *</label>
+                        <input type="number" id="pick-amount" min="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 font-mono text-white outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="text-slate-300 block mb-1 font-semibold">领用去向 / 风机号 *</label>
+                        <input type="text" id="pick-wtg" placeholder="如 WTG-44 吊装点" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-emerald-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="text-slate-300 block mb-1 font-semibold">领用人 / 施工班组 *</label>
+                    <input type="text" id="pick-person" placeholder="如 电气安装组 / 张工" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-emerald-500">
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-800 text-xs">
+                <button onclick="closePickModal()" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">取消</button>
+                <button onclick="confirmPickCrate()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer">确认取用出箱</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 8. 批量加行加列弹窗 ==================== -->
+    <div id="batch-expand-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-cyan-500/50 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                    <h3 class="text-base font-bold text-white"><i class="fa-solid fa-up-right-and-down-left-from-center text-cyan-400 mr-1.5"></i>批量扩展堆场网格 (加行 / 加列)</h3>
+                    <p id="be-current-size" class="text-xs text-slate-400 font-mono mt-0.5">当前画布：20 行 × 22 列</p>
+                </div>
+                <button onclick="closeBatchExpandModal()" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <label class="text-purple-300 font-bold block mb-1"><i class="fa-solid fa-arrow-up mr-1"></i>向西扩展 (上方加行)</label>
+                    <input type="number" id="be-top" value="0" min="0" max="50" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none focus:border-purple-400">
+                </div>
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <label class="text-emerald-300 font-bold block mb-1"><i class="fa-solid fa-arrow-down mr-1"></i>向东扩展 (下方加行)</label>
+                    <input type="number" id="be-bottom" value="2" min="0" max="50" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none focus:border-emerald-400">
+                </div>
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <label class="text-amber-300 font-bold block mb-1"><i class="fa-solid fa-arrow-left mr-1"></i>向南扩展 (左侧加列)</label>
+                    <input type="number" id="be-left" value="0" min="0" max="50" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none focus:border-amber-400">
+                </div>
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <label class="text-cyan-300 font-bold block mb-1"><i class="fa-solid fa-arrow-right mr-1"></i>向北扩展 (右侧加列)</label>
+                    <input type="number" id="be-right" value="2" min="0" max="50" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none focus:border-cyan-400">
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-800 text-xs">
+                <button onclick="closeBatchExpandModal()" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">取消</button>
+                <button onclick="confirmBatchExpand()" class="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold cursor-pointer">确认批量扩展</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全局 Toast -->
+    <div id="toast-box" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
+
+    <script>
+        // ==================== 1. 自由网格CAD状态模型 ====================
+        const STORAGE_KEY = 'almajmaah_cad_grid_yard_v1';
+        const HISTORY_STORAGE_KEY = 'almajmaah_cad_grid_yard_history_v1';
+        const CELL_SIZE = 44; // 每个基础网格单元边长 (px)
+        const MAX_HISTORY = 1000; // 最多支持连续撤回 1000 步
+        const HISTORY_TTL_MS = 365 * 24 * 60 * 60 * 1000; // 撤回记录最长保留 1 年 (365天)
+
+        function loadHistoryStack() {
+            try {
+                const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+                if (!raw) return [];
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed)) return [];
+                const cutoff = Date.now() - HISTORY_TTL_MS;
+                // 仅保留 1 年内的有效快照，并限制最多 1000 步
+                return parsed
+                    .filter(entry => entry && typeof entry.ts === 'number' && entry.ts >= cutoff && typeof entry.state === 'string')
+                    .slice(-MAX_HISTORY);
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveHistoryStack() {
+            const cutoff = Date.now() - HISTORY_TTL_MS;
+            historyStack = historyStack
+                .filter(entry => entry && entry.ts >= cutoff)
+                .slice(-MAX_HISTORY);
+            while (historyStack.length > 0) {
+                try {
+                    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(historyStack));
+                    break;
+                } catch (e) {
+                    // 若浏览器本地存储空间接近上限，自动裁剪最旧的一条快照再重试
+                    historyStack.shift();
+                }
+            }
+            if (historyStack.length === 0) {
+                try { localStorage.removeItem(HISTORY_STORAGE_KEY); } catch (e) {}
+            }
+        }
+
+        let historyStack = loadHistoryStack();
+        let unsavedCount = 0;
+
+        // 框选拖拽状态
+        let isDragging = false;
+        let dragStart = null; // { r, c }
+        let dragEnd = null;   // { r, c }
+
+        let activeBlockId = null;
+        let activeTierIdx = 0;
+        let activePickCrateId = null;
+        let moveSource = null;
+
+        // 预设手绘网格布局 + 笔记本32个真实集装箱明细（4格=45G1/42G1/40HQ大箱，2格=22G1/20HQ小箱）
+        function createSketchedInitialState() {
+            const rows = 20;
+            const cols = 22;
+            const cells = Array.from({ length: rows }, () => Array.from({ length: cols }, () => 'yard'));
+
+            // 设置横向过道与堆场外边界区域
+            for (let c = 0; c < cols; c++) {
+                cells[5][c] = 'aisle';
+                cells[11][c] = 'aisle';
+            }
+            for (let r = 12; r < rows; r++) {
+                for (let c = 8; c < cols; c++) {
+                    cells[r][c] = 'outside';
+                }
+            }
+
+            const notebookItems = [
+                // 左页上部 (12个)
+                { code: 'DFSU6676819', spec: '45G1', cargo: '青 · 45G1 (未领用)', batchInfo: '' },
+                { code: 'CLHU8591149', spec: '45G1', cargo: '蓝 · 变流 (未领用)', batchInfo: '变流' },
+                { code: 'PONU8209944', spec: '45G1', cargo: '蓝 · 45G1 (未领用)', batchInfo: '' },
+                { code: 'MSKU9233185', spec: '45G1', cargo: '蓝白 · 45G1 (未领用)', batchInfo: '' },
+                { code: 'UACU8412974', spec: '42G1', cargo: '小绿 · 42G1 (未领用)', batchInfo: '(2)-73' },
+                { code: 'TGHU9841274', spec: '45G1', cargo: '大红 · 45G1 (未领用)', batchInfo: '(2)-87' },
+                { code: 'MZOU4344456', spec: '42G1', cargo: '小白 · 42G1 (未领用)', batchInfo: '(2)-101' },
+                { code: 'MZOU4275890', spec: '42G1', cargo: '小白 · [✓有领用]', batchInfo: '(2)-65' },
+                { code: 'UACU8442264', spec: '42G1', cargo: '小绿 · 42G1 (未领用)', batchInfo: '(2)-82' },
+                { code: 'CLHU3772709', spec: '22G1', cargo: '小绿 · 22G1 (未领用)', batchInfo: '(2)-81' },
+                { code: 'OOLU8777930', spec: '45G1', cargo: '大白 · 45G1 (未领用)', batchInfo: '1401-2/10' },
+                { code: 'OOLU8801847', spec: '45G1', cargo: '大白 · 45G1 (未领用)', batchInfo: '1401-3/10' },
+                // 左页下部 + 右页上部 (10个)
+                { code: 'UETU5292653', spec: '45G1', cargo: '大红 · 45G1 (未领用)', batchInfo: '' },
+                { code: 'UETU5243751', spec: '45G1', cargo: '大红 · 45G1 (未领用)', batchInfo: '' },
+                { code: 'UETU5291831', spec: '45G1', cargo: '大红 · 自封? (未领用)', batchInfo: '自封?' },
+                { code: 'OOLU8829952', spec: '45G1', cargo: '大白 · 45G1 (未领用)', batchInfo: '4/10' },
+                { code: 'OOLU8826780', spec: '45G1', cargo: '大白 · 45G1 (未领用)', batchInfo: 'DZ...1401(5/10)' },
+                { code: 'OOLU8815753', spec: '45G1', cargo: '大白 · 45G1 (未领用)', batchInfo: 'DZ...1401 1/10' },
+                { code: 'SLLU4294850', spec: '42G1', cargo: '小白 · [✓有领用]', batchInfo: '(2)-62' },
+                { code: 'TTNU4891811', spec: '42G1', cargo: '小红 · [✓有领用]', batchInfo: '(2)-70' },
+                { code: 'DFSU6872386', spec: '45G1', cargo: '大蓝 · 无铅(封)', batchInfo: '(2)-54' },
+                { code: 'TGHU0898710', spec: '22G1', cargo: '小红鲜 · 22G1 (未领用)', batchInfo: 'SHQ24-78' },
+                // 右页前排 + 后排 (10个)
+                { code: 'SUDU5702781', spec: '45G1', cargo: '大红 · 前排 (未领用)', batchInfo: '' },
+                { code: 'MSKU9241473', spec: '45G1', cargo: '大浅蓝 · 前排 (未领用)', batchInfo: '' },
+                { code: 'UETU5246534', spec: '45G1', cargo: '大深红 · 前排 (未领用)', batchInfo: '' },
+                { code: 'OOLU8809025', spec: '45G1', cargo: '大白 · 前排 [✓有领用]', batchInfo: 'DZ...AB1401' },
+                { code: 'OOLU8777165', spec: '45G1', cargo: '大白 · 前排 (未领用)', batchInfo: 'DZ75SHYAB 1401' },
+                { code: 'TGHU6587994', spec: '45G1', cargo: '大红 · 前排 (未领用)', batchInfo: '(2)-53' },
+                { code: 'MZOU4235579', spec: '42G1', cargo: '小白 · 前排 (未领用)', batchInfo: '(2)-69' },
+                { code: 'TGHU1538472', spec: '22G1', cargo: '小红 · 前排 (未领用)', batchInfo: '(2)-77' },
+                { code: 'SLLU4334059', spec: '42G1', cargo: '小白 · 前排 (未领用)', batchInfo: 'SHQ(2)-61' },
+                { code: 'UACU8365240', spec: '42G1', cargo: '小绿 · 后排 [✓有领用]', batchInfo: '' }
+            ];
+
+            // 按手绘交错网格放置（竖放4×1/2×1 与 横放1×4）
+            const slotsLayout = [
+                // 上部西侧交错区 (第1~4行)
+                { r: 1, c: 1, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 1, c: 2, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 1, c: 3, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 4, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 5, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 3, c: 5, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 7, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 8, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 9, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 10, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 11, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 12, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 13, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 3, c: 13, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 15, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 1, c: 16, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                // 中部过道下方区 (第6~10行)
+                { r: 6, c: 1, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 2, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 3, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 8, c: 3, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 6, c: 4, rowSpan: 4, colSpan: 1, door: 'bottom' },
+                { r: 6, c: 5, rowSpan: 2, colSpan: 1, door: 'bottom' },
+                { r: 6, c: 7, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 8, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 9, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 10, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 11, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 12, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 13, rowSpan: 4, colSpan: 1, door: 'top' },
+                { r: 6, c: 15, rowSpan: 2, colSpan: 1, door: 'top' },
+                { r: 6, c: 16, rowSpan: 4, colSpan: 1, door: 'top' },
+                // 底部南侧突出区 (第13~16行)
+                { r: 13, c: 1, rowSpan: 4, colSpan: 1, door: 'bottom' }
+            ];
+
+            const blocks = slotsLayout.map((slot, idx) => {
+                const item = notebookItems[idx];
+                const tiers = item ? [{
+                    code: item.code,
+                    spec: item.spec,
+                    cargo: item.cargo,
+                    batchInfo: item.batchInfo,
+                    wtg: '',
+                    bl: '',
+                    gateInDate: '2026-11-19',
+                    verified: true,
+                    insideCrates: []
+                }] : [];
+                return {
+                    id: `blk-init-${idx + 1}`,
+                    r: slot.r,
+                    c: slot.c,
+                    rowSpan: slot.rowSpan,
+                    colSpan: slot.colSpan,
+                    door: slot.door,
+                    tiers
+                };
+            });
+
+            return { rows, cols, cells, blocks };
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.cells) && Array.isArray(parsed.blocks)) {
+                        return parsed;
+                    }
+                }
+            } catch (e) {}
+            return createSketchedInitialState();
+        }
+
+        let yardState = loadState();
+
+        function pushHistory() {
+            historyStack.push({
+                ts: Date.now(),
+                state: JSON.stringify(yardState)
+            });
+            saveHistoryStack();
+            updateUndoBtn();
+        }
+
+        function updateUndoBtn() {
+            const cutoff = Date.now() - HISTORY_TTL_MS;
+            historyStack = historyStack.filter(entry => entry && entry.ts >= cutoff);
+            const btn = document.getElementById('undo-btn');
+            const cnt = document.getElementById('undo-count');
+            btn.disabled = historyStack.length === 0;
+            if (historyStack.length > 0) {
+                cnt.classList.remove('hidden');
+                cnt.textContent = `${historyStack.length}/1000`;
+            } else {
+                cnt.classList.add('hidden');
+            }
+        }
+
+        function undoLastAction() {
+            const cutoff = Date.now() - HISTORY_TTL_MS;
+            historyStack = historyStack.filter(entry => entry && entry.ts >= cutoff);
+            if (historyStack.length === 0) {
+                updateUndoBtn();
+                showToast('1年内暂无可撤回的操作记录', 'info');
+                return;
+            }
+            const lastEntry = historyStack.pop();
+            yardState = JSON.parse(lastEntry.state);
+            saveHistoryStack();
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(yardState)); } catch (e) {}
+            clearSelection();
+            closeBlockDetailModal();
+            cancelMove();
+            updateUndoBtn();
+            updateStats();
+            renderGrid();
+            const timeStr = new Date(lastEntry.ts).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+            showToast(`已撤回至 ${timeStr} 的状态（剩余可撤回 ${historyStack.length} 步）`, 'success');
+        }
+
+        function saveState(markDirty = true) {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(yardState));
+            } catch (e) {}
+            if (markDirty) {
+                unsavedCount++;
+                const badge = document.getElementById('unsaved-badge');
+                if (badge) {
+                    badge.classList.remove('hidden');
+                    badge.textContent = `${unsavedCount}项未导出`;
+                }
+            }
+        }
+
+        function resetToSketchedLayout() {
+            pushHistory();
+            yardState = createSketchedInitialState();
+            saveState();
+            clearSelection();
+            closeBlockDetailModal();
+            cancelMove();
+            updateStats();
+            renderGrid();
+            showToast('已恢复为手绘图初始网格布局（可按 Ctrl+Z 撤回）', 'info');
+        }
+
+        // ==================== 2. 网格扩展（批量加行 / 加列） ====================
+        function openBatchExpandModal() {
+            document.getElementById('be-current-size').textContent = `当前画布：${yardState.rows} 行 × ${yardState.cols} 列`;
+            document.getElementById('be-top').value = 0;
+            document.getElementById('be-bottom').value = 0;
+            document.getElementById('be-left').value = 0;
+            document.getElementById('be-right').value = 0;
+            const modal = document.getElementById('batch-expand-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBatchExpandModal() {
+            const modal = document.getElementById('batch-expand-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmBatchExpand() {
+            const addTop = Math.max(0, Math.min(50, parseInt(document.getElementById('be-top').value, 10) || 0));
+            const addBottom = Math.max(0, Math.min(50, parseInt(document.getElementById('be-bottom').value, 10) || 0));
+            const addLeft = Math.max(0, Math.min(50, parseInt(document.getElementById('be-left').value, 10) || 0));
+            const addRight = Math.max(0, Math.min(50, parseInt(document.getElementById('be-right').value, 10) || 0));
+
+            if (addTop + addBottom + addLeft + addRight === 0) {
+                showToast('请至少在一个方向输入大于 0 的行列数', 'error');
+                return;
+            }
+
+            pushHistory();
+            if (addTop > 0) {
+                yardState.rows += addTop;
+                const newRows = Array.from({ length: addTop }, () => Array.from({ length: yardState.cols }, () => 'yard'));
+                yardState.cells.unshift(...newRows);
+                yardState.blocks.forEach(b => b.r += addTop);
+            }
+            if (addBottom > 0) {
+                yardState.rows += addBottom;
+                const newRows = Array.from({ length: addBottom }, () => Array.from({ length: yardState.cols }, () => 'yard'));
+                yardState.cells.push(...newRows);
+            }
+            if (addLeft > 0) {
+                yardState.cols += addLeft;
+                yardState.cells.forEach(row => row.unshift(...Array.from({ length: addLeft }, () => 'yard')));
+                yardState.blocks.forEach(b => b.c += addLeft);
+            }
+            if (addRight > 0) {
+                yardState.cols += addRight;
+                yardState.cells.forEach(row => row.push(...Array.from({ length: addRight }, () => 'yard')));
+            }
+
+            saveState();
+            closeBatchExpandModal();
+            updateStats();
+            renderGrid();
+            showToast(`批量扩展完成！画布已更新为 ${yardState.rows} 行 × ${yardState.cols} 列`, 'success');
+        }
+
+        // ==================== 3. 渲染 20×20+ 自由网格与集装箱盒子 ====================
+        function getSelectionRect() {
+            if (!dragStart || !dragEnd) return null;
+            return {
+                r1: Math.min(dragStart.r, dragEnd.r),
+                r2: Math.max(dragStart.r, dragEnd.r),
+                c1: Math.min(dragStart.c, dragEnd.c),
+                c2: Math.max(dragStart.c, dragEnd.c)
+            };
+        }
+
+        function isCellInRect(r, c, rect) {
+            return rect && r >= rect.r1 && r <= rect.r2 && c >= rect.c1 && c <= rect.c2;
+        }
+
+        function blockOverlapsRect(blk, rect) {
+            const bR2 = blk.r + blk.rowSpan - 1;
+            const bC2 = blk.c + blk.colSpan - 1;
+            return !(bR2 < rect.r1 || blk.r > rect.r2 || bC2 < rect.c1 || blk.c > rect.c2);
+        }
+
+        function renderGrid() {
+            const board = document.getElementById('grid-board');
+            const totalW = yardState.cols * CELL_SIZE;
+            const totalH = yardState.rows * CELL_SIZE;
+            board.style.width = `${totalW}px`;
+            board.style.height = `${totalH}px`;
+
+            const rect = getSelectionRect();
+            const q = document.getElementById('search-input').value.trim().toUpperCase();
+
+            // 1. 渲染底层基础网格单元
+            let cellsHtml = `<div class="grid" style="grid-template-columns: repeat(${yardState.cols}, ${CELL_SIZE}px); grid-template-rows: repeat(${yardState.rows}, ${CELL_SIZE}px);">`;
+            for (let r = 0; r < yardState.rows; r++) {
+                for (let c = 0; c < yardState.cols; c++) {
+                    const type = yardState.cells[r][c];
+                    const selected = isCellInRect(r, c, rect);
+                    let bgClass = 'bg-slate-950/80 hover:bg-slate-900 border-slate-800/80';
+                    let label = '';
+
+                    if (type === 'aisle') {
+                        bgClass = 'aisle-pattern bg-slate-800/40 border-slate-700/60';
+                        if (c % 5 === 2) label = '<span class="text-[9px] text-slate-500 font-bold pointer-events-none">过道</span>';
+                    } else if (type === 'outside') {
+                        bgClass = 'outside-pattern border-slate-900 opacity-50';
+                        if ((r + c) % 4 === 0) label = '<span class="text-[8px] text-slate-600 pointer-events-none">场外</span>';
+                    }
+
+                    if (selected) {
+                        bgClass += ' !bg-cyan-500/25 !border-cyan-400 ring-1 ring-inset ring-cyan-400';
+                    }
+
+                    cellsHtml += `
+                        <div onmousedown="onCellMouseDown(event, ${r}, ${c})"
+                             onmouseenter="onCellMouseEnter(${r}, ${c})"
+                             style="width:${CELL_SIZE}px; height:${CELL_SIZE}px;"
+                             class="border flex items-center justify-center cursor-crosshair transition-colors ${bgClass}">
+                            ${label}
+                        </div>
+                    `;
+                }
+            }
+            cellsHtml += `</div>`;
+
+            // 2. 渲染覆盖在网格上的集装箱盒子（支持 2格=20HQ, 4格=40HQ/45G1, 任意框选尺寸）
+            let blocksHtml = '';
+            yardState.blocks.forEach(blk => {
+                const left = blk.c * CELL_SIZE + 2;
+                const top = blk.r * CELL_SIZE + 2;
+                const width = blk.colSpan * CELL_SIZE - 4;
+                const height = blk.rowSpan * CELL_SIZE - 4;
+                const isVertical = blk.rowSpan > blk.colSpan;
+
+                const tierCount = blk.tiers.length;
+                const topItem = tierCount > 0 ? blk.tiers[tierCount - 1] : null;
+                const cellsArea = blk.rowSpan * blk.colSpan;
+                const is20ft = cellsArea <= 2 || (topItem && String(topItem.spec).startsWith('2'));
+
+                // 搜索高亮判断
+                const isMatched = q && blk.tiers.some(t => {
+                    const txt = [t.code, t.cargo, t.batchInfo, t.wtg, ...(t.insideCrates || []).map(ic => `${ic.code} ${ic.name}`)].join(' ').toUpperCase();
+                    return txt.includes(q);
+                });
+
+                const isMoveTarget = moveSource && moveSource.blockId !== blk.id && tierCount < 3;
+
+                let boxTheme = is20ft
+                    ? 'bg-amber-950/90 border-amber-400/80 hover:border-amber-300'
+                    : 'bg-cyan-950/90 border-cyan-400/80 hover:border-cyan-300';
+                if (tierCount === 0) {
+                    boxTheme = 'bg-slate-900/90 border-dashed border-slate-500 hover:border-cyan-400';
+                } else if (tierCount === 2) {
+                    boxTheme = 'bg-blue-950/95 border-blue-400 hover:border-blue-300';
+                } else if (tierCount === 3) {
+                    boxTheme = 'bg-rose-950/95 border-rose-400 hover:border-rose-300';
+                }
+
+                if (isMatched) boxTheme += ' ring-4 ring-amber-400 animate-pulse z-20';
+                if (isMoveTarget) boxTheme += ' ring-4 ring-emerald-400 cursor-pointer z-20';
+
+                // 箱门方向标记 (“门”字徽标)
+                let doorBadge = '';
+                const doorBase = 'absolute px-1 py-0.2 rounded bg-emerald-500 text-slate-950 font-extrabold text-[9px] leading-tight shadow pointer-events-none';
+                if (blk.door === 'top') doorBadge = `<span class="${doorBase} -top-1.5 left-1/2 -translate-x-1/2">门</span>`;
+                if (blk.door === 'bottom') doorBadge = `<span class="${doorBase} -bottom-1.5 left-1/2 -translate-x-1/2">门</span>`;
+                if (blk.door === 'left') doorBadge = `<span class="${doorBase} -left-1.5 top-1/2 -translate-y-1/2">门</span>`;
+                if (blk.door === 'right') doorBadge = `<span class="${doorBase} -right-1.5 top-1/2 -translate-y-1/2">门</span>`;
+
+                // 统计该叠放位所有内置木箱总数
+                let crateSum = 0;
+                blk.tiers.forEach(t => {
+                    (t.insideCrates || []).forEach(ic => {
+                        if (ic.status !== 'PICKED_OUT') crateSum++;
+                    });
+                });
+
+                // 竖向长条（如 4行×1列）自动旋转文字或紧凑排布，保证清晰可读
+                let innerContent = '';
+                if (tierCount === 0) {
+                    innerContent = `<span class="text-[10px] text-slate-400 font-mono text-center leading-tight">空箱位<br>${blk.rowSpan}×${blk.colSpan}</span>`;
+                } else if (isVertical) {
+                    innerContent = `
+                        <div class="flex flex-col items-center justify-between h-full w-full py-1 overflow-hidden text-center">
+                            <span class="px-1 rounded bg-slate-950/80 text-[9px] font-mono font-bold ${is20ft ? 'text-amber-300' : 'text-cyan-300'}">${topItem.spec || '40HQ'}</span>
+                            <div class="font-mono text-[10px] font-extrabold text-white leading-tight break-all px-0.5">
+                                ${topItem.code}
+                            </div>
+                            <div class="flex flex-col items-center gap-0.5">
+                                <span class="px-1 rounded text-[9px] font-mono font-bold ${tierCount === 3 ? 'bg-rose-500 text-white' : tierCount === 2 ? 'bg-blue-500 text-white' : 'bg-slate-800 text-slate-200'}">${tierCount}层</span>
+                                ${crateSum > 0 ? `<span class="px-1 rounded bg-violet-600 text-white text-[8px] font-mono">木${crateSum}</span>` : ''}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    innerContent = `
+                        <div class="flex flex-col justify-between h-full w-full px-1.5 py-0.5 overflow-hidden">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="font-mono text-[10px] font-extrabold text-white truncate">${topItem.code}</span>
+                                <span class="px-1 rounded bg-slate-950/80 text-[9px] font-mono font-bold ${is20ft ? 'text-amber-300' : 'text-cyan-300'} shrink-0">${topItem.spec || '40HQ'}</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-1 text-[9px]">
+                                <span class="text-slate-300 truncate">${topItem.cargo || ''}</span>
+                                <span class="px-1 rounded font-mono font-bold shrink-0 ${tierCount > 1 ? 'bg-blue-500 text-white' : 'bg-slate-800 text-slate-300'}">${tierCount}层${crateSum > 0 ? `·木${crateSum}` : ''}</span>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                blocksHtml += `
+                    <div onclick="handleBlockClick(event, '${blk.id}')"
+                         onmousedown="event.stopPropagation()"
+                         style="left:${left}px; top:${top}px; width:${width}px; height:${height}px;"
+                         title="${topItem ? `${topItem.code} (${topItem.spec}) · ${topItem.cargo} · 共${tierCount}层` : '空集装箱位，点击录入'}"
+                         class="container-rib absolute rounded-lg border-2 shadow-lg cursor-pointer transition-all flex items-center justify-center z-10 ${boxTheme}">
+                        ${doorBadge}
+                        ${innerContent}
+                    </div>
+                `;
+            });
+
+            board.innerHTML = cellsHtml + blocksHtml;
+        }
+
+        // ==================== 4. 鼠标拖拽框选逻辑 ====================
+        function onCellMouseDown(e, r, c) {
+            if (e.button !== 0) return;
+            if (moveSource) {
+                cancelMove();
+                return;
+            }
+            isDragging = true;
+            dragStart = { r, c };
+            dragEnd = { r, c };
+            renderGrid();
+            updateSelectionToolbar();
+        }
+
+        function onCellMouseEnter(r, c) {
+            if (!isDragging) return;
+            dragEnd = { r, c };
+            renderGrid();
+            updateSelectionToolbar();
+        }
+
+        window.addEventListener('mouseup', () => {
+            if (isDragging) {
+                isDragging = false;
+                updateSelectionToolbar();
+            }
+        });
+
+        function updateSelectionToolbar() {
+            const rect = getSelectionRect();
+            const bar = document.getElementById('selection-toolbar');
+            if (!rect) {
+                bar.classList.add('hidden');
+                return;
+            }
+            const rSpan = rect.r2 - rect.r1 + 1;
+            const cSpan = rect.c2 - rect.c1 + 1;
+            const count = rSpan * cSpan;
+
+            let hint = `${rSpan} × ${cSpan} 格 (共${count}格)`;
+            if (count >= 4) hint += ' · 匹配 45G1/42G1/40HQ (大箱)';
+            else if (count === 2) hint += ' · 匹配 20HQ/20GP/22G1 (小箱)';
+
+            document.getElementById('sel-summary').textContent = hint;
+            bar.classList.remove('hidden');
+        }
+
+        function clearSelection() {
+            dragStart = null;
+            dragEnd = null;
+            document.getElementById('selection-toolbar').classList.add('hidden');
+            renderGrid();
+        }
+
+        function applyCellTerrain(terrainType) {
+            const rect = getSelectionRect();
+            if (!rect) return;
+            pushHistory();
+            for (let r = rect.r1; r <= rect.r2; r++) {
+                for (let c = rect.c1; c <= rect.c2; c++) {
+                    yardState.cells[r][c] = terrainType;
+                }
+            }
+            saveState();
+            clearSelection();
+            const names = { aisle: '过道', outside: '堆场外区域', yard: '场内空地' };
+            showToast(`已将选中网格设为【${names[terrainType]}】`, 'success');
+        }
+
+        // ==================== 5. 圈格新建集装箱位 ====================
+        function openCreateBlockModal() {
+            const rect = getSelectionRect();
+            if (!rect) return;
+
+            // 检查是否与已有箱位重叠
+            const overlap = yardState.blocks.some(b => blockOverlapsRect(b, rect));
+            if (overlap) {
+                showToast('框选区域内已存在集装箱位！请避开已有箱位或先拆散原箱位', 'error');
+                return;
+            }
+
+            const rSpan = rect.r2 - rect.r1 + 1;
+            const cSpan = rect.c2 - rect.c1 + 1;
+            const count = rSpan * cSpan;
+
+            document.getElementById('cb-grid-info').textContent =
+                `网格坐标：第 ${rect.r1 + 1}~${rect.r2 + 1} 行，第 ${rect.c1 + 1}~${rect.c2 + 1} 列（${rSpan}×${cSpan} = ${count}格）`;
+
+            // 自动根据框选格数推荐 20HQ(2格) 或 40HQ/42G1/45G1(4格大箱)
+            const specSelect = document.getElementById('cb-spec');
+            specSelect.value = count <= 2 ? '20HQ' : '40HQ';
+
+            document.getElementById('cb-code').value = '';
+            document.getElementById('cb-cargo').value = '';
+            document.getElementById('cb-batch').value = '';
+
+            const modal = document.getElementById('create-block-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeCreateBlockModal() {
+            const modal = document.getElementById('create-block-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmCreateBlock() {
+            const rect = getSelectionRect();
+            if (!rect) return;
+
+            const rSpan = rect.r2 - rect.r1 + 1;
+            const cSpan = rect.c2 - rect.c1 + 1;
+            const spec = document.getElementById('cb-spec').value;
+            const door = document.getElementById('cb-door').value;
+            const code = document.getElementById('cb-code').value.trim().toUpperCase();
+            const cargo = document.getElementById('cb-cargo').value.trim();
+            const batchInfo = document.getElementById('cb-batch').value.trim();
+
+            pushHistory();
+            // 确保底格为场内空地
+            for (let r = rect.r1; r <= rect.r2; r++) {
+                for (let c = rect.c1; c <= rect.c2; c++) {
+                    yardState.cells[r][c] = 'yard';
+                }
+            }
+
+            const tiers = [];
+            if (code) {
+                tiers.push({
+                    code,
+                    spec,
+                    cargo: cargo || '工程物资',
+                    batchInfo,
+                    wtg: '',
+                    bl: '',
+                    gateInDate: new Date().toISOString().slice(0, 10),
+                    verified: true,
+                    insideCrates: []
+                });
+            }
+
+            yardState.blocks.push({
+                id: 'blk-' + Date.now(),
+                r: rect.r1,
+                c: rect.c1,
+                rowSpan: rSpan,
+                colSpan: cSpan,
+                door,
+                tiers
+            });
+
+            saveState();
+            closeCreateBlockModal();
+            clearSelection();
+            updateStats();
+            renderGrid();
+            showToast(`已成功生成 ${rSpan}×${cSpan} 集装箱位${code ? `并落入 ${code}` : ''}`, 'success');
+        }
+
+        // ==================== 6. 点击箱位详情（1~3层叠放 + 内置木箱取用） ====================
+        function handleBlockClick(e, blockId) {
+            e.stopPropagation();
+            if (moveSource) {
+                executeMove(blockId);
+                return;
+            }
+            activeBlockId = blockId;
+            const blk = yardState.blocks.find(b => b.id === blockId);
+            if (!blk) return;
+            activeTierIdx = Math.max(0, blk.tiers.length - 1);
+            openBlockDetailModal();
+        }
+
+        function openBlockDetailModal() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) return;
+
+            const doorNames = { top: '门朝上(西)', bottom: '门朝下(东)', left: '门朝左(南)', right: '门朝右(北)', none: '未标门向' };
+            document.getElementById('bd-grid-badge').textContent = `坐标 (行${blk.r + 1}, 列${blk.c + 1}) · ${blk.rowSpan}×${blk.colSpan}格`;
+            document.getElementById('bd-door-badge').textContent = doorNames[blk.door] || '门朝下(东)';
+
+            // 渲染层数标签
+            const tabsEl = document.getElementById('bd-tier-tabs');
+            if (blk.tiers.length === 0) {
+                tabsEl.innerHTML = `<span class="text-xs text-slate-400 px-2">当前为空箱位，可点击右侧按钮落入第 1 层集装箱</span>`;
+            } else {
+                tabsEl.innerHTML = blk.tiers.map((t, idx) => {
+                    const isActive = idx === activeTierIdx;
+                    return `
+                        <button onclick="selectTierTab(${idx})"
+                            class="px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition cursor-pointer ${
+                                isActive ? 'bg-cyan-500 text-slate-950 shadow' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700'
+                            }">
+                            第${idx + 1}层 · ${t.code}
+                        </button>
+                    `;
+                }).join('');
+            }
+
+            const addBtn = document.getElementById('bd-add-tier-btn');
+            if (blk.tiers.length >= 3) {
+                addBtn.classList.add('hidden');
+            } else {
+                addBtn.classList.remove('hidden');
+                addBtn.textContent = `+ 落入第 ${blk.tiers.length + 1} 层集装箱`;
+            }
+
+            document.getElementById('bd-add-tier-form').classList.add('hidden');
+            renderActiveTierPanel();
+
+            const modal = document.getElementById('block-detail-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBlockDetailModal() {
+            const modal = document.getElementById('block-detail-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            activeBlockId = null;
+        }
+
+        function selectTierTab(idx) {
+            activeTierIdx = idx;
+            openBlockDetailModal();
+        }
+
+        function cycleBlockDoor() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) return;
+            const order = ['bottom', 'left', 'top', 'right', 'none'];
+            const next = order[(order.indexOf(blk.door) + 1) % order.length];
+            pushHistory();
+            blk.door = next;
+            saveState();
+            openBlockDetailModal();
+            renderGrid();
+        }
+
+        function openAddTierForm() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk || blk.tiers.length >= 3) return;
+            const cellsArea = blk.rowSpan * blk.colSpan;
+            document.getElementById('nt-code').value = '';
+            document.getElementById('nt-spec').value = cellsArea <= 2 ? '20HQ' : '40HQ';
+            document.getElementById('nt-cargo').value = '';
+            document.getElementById('nt-batch').value = '';
+            document.getElementById('nt-wtg').value = '';
+            document.getElementById('bd-add-tier-form').classList.remove('hidden');
+        }
+
+        function submitNewTierToBlock() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk || blk.tiers.length >= 3) return;
+            const code = document.getElementById('nt-code').value.trim().toUpperCase();
+            const cargo = document.getElementById('nt-cargo').value.trim();
+            if (!code || !cargo) {
+                showToast('请填写集装箱号和主装货物', 'error');
+                return;
+            }
+            pushHistory();
+            blk.tiers.push({
+                code,
+                spec: document.getElementById('nt-spec').value,
+                cargo,
+                batchInfo: document.getElementById('nt-batch').value.trim(),
+                wtg: document.getElementById('nt-wtg').value.trim(),
+                bl: '',
+                gateInDate: new Date().toISOString().slice(0, 10),
+                verified: true,
+                insideCrates: []
+            });
+            activeTierIdx = blk.tiers.length - 1;
+            saveState();
+            openBlockDetailModal();
+            updateStats();
+            renderGrid();
+            showToast(`已成功落入集装箱 ${code}`, 'success');
+        }
+
+        function renderActiveTierPanel() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            const panel = document.getElementById('bd-active-container-panel');
+            if (!blk || blk.tiers.length === 0) {
+                panel.innerHTML = `<div class="rounded-xl border border-dashed border-slate-700 p-8 text-center text-xs text-slate-400">当前箱位为空，点击上方【+ 落入第 1 层集装箱】即可登记入场。</div>`;
+                return;
+            }
+
+            const item = blk.tiers[activeTierIdx];
+            const crates = item.insideCrates || [];
+            const activeCrates = crates.filter(c => c.status !== 'PICKED_OUT');
+
+            const cratesHtml = crates.length === 0
+                ? `<div class="rounded-xl border border-dashed border-slate-800 p-5 text-center text-xs text-slate-400">该集装箱内暂未登记木箱明细，点击右侧【+ 登记内置木箱】添加。</div>`
+                : crates.map(c => {
+                    const isOut = c.status === 'PICKED_OUT';
+                    return `
+                        <div class="rounded-xl border ${isOut ? 'bg-slate-950/40 border-slate-800 opacity-60' : 'bg-slate-950 border-slate-700'} p-3 flex flex-wrap items-center justify-between gap-2">
+                            <div class="space-y-1">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-mono text-xs font-bold text-violet-300">${c.code}</span>
+                                    <span class="text-xs font-bold text-white ${isOut ? 'line-through text-slate-400' : ''}">${c.name}</span>
+                                    <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-xs font-bold">
+                                        ${isOut ? '已全部领出' : `余量：${c.qty || 1} ${c.unit || '件'}`}
+                                    </span>
+                                </div>
+                                ${c.log ? `<div class="text-[11px] text-emerald-400"><i class="fa-solid fa-clipboard-check mr-1"></i>${c.log}</div>` : ''}
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs">
+                                ${!isOut ? `
+                                    <button onclick="openPickModal('${c.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer">
+                                        取用领出
+                                    </button>
+                                ` : ''}
+                                <button onclick="deleteInsideCrate('${c.id}')" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 text-slate-400 hover:text-rose-300 cursor-pointer">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+            panel.innerHTML = `
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                        <div class="flex items-center gap-2">
+                            <span class="text-base font-mono font-extrabold text-white">${item.code}</span>
+                            <span class="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-xs">${item.spec || '40HQ'}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs">
+                            <button onclick="startMoveContainer()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-semibold cursor-pointer">
+                                <i class="fa-solid fa-up-down-left-right mr-1"></i>移箱
+                            </button>
+                            <button onclick="removeTopContainer()" class="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-700/50 text-rose-300 font-semibold cursor-pointer">
+                                提离出场
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                        <div>
+                            <span class="text-slate-500 block text-[11px]">主装货物 / 颜色</span>
+                            <strong class="text-slate-200">${item.cargo || '-'}</strong>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block text-[11px]">第几艘主机船 / 直发件</span>
+                            <div class="flex items-center gap-1">
+                                <strong class="text-amber-300">${item.batchInfo || '-'}</strong>
+                                <button onclick="editBatchInfo()" class="text-slate-400 hover:text-amber-300 cursor-pointer"><i class="fa-solid fa-pen text-[10px]"></i></button>
+                            </div>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block text-[11px]">对应风机机位</span>
+                            <strong class="text-cyan-400 font-mono">${item.wtg || '-'}</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-bold text-white flex items-center gap-1.5">
+                            <i class="fa-solid fa-boxes-packing text-violet-400"></i>
+                            <span>内置木箱与数量 (${activeCrates.length} 项在箱)</span>
+                        </h4>
+                        <button onclick="toggleNewCrateBox()" class="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold cursor-pointer">
+                            + 登记内置木箱
+                        </button>
+                    </div>
+
+                    <div id="inline-crate-form" class="hidden bg-slate-950 border border-violet-500/40 rounded-xl p-3 space-y-2.5 text-xs">
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="ic-code" placeholder="木箱编号 (如 CR-01)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none">
+                            <input type="text" id="ic-name" placeholder="木箱内装货物名称 *" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none">
+                        </div>
+                        <div class="grid grid-cols-3 gap-2">
+                            <input type="number" id="ic-qty" value="1" min="1" placeholder="数量" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none">
+                            <input type="text" id="ic-unit" value="件" placeholder="单位(件/套)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none">
+                            <button onclick="saveInlineCrate()" class="rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold cursor-pointer">保存木箱</button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2">${cratesHtml}</div>
+                </div>
+            `;
+        }
+
+        function editBatchInfo() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) return;
+            const item = blk.tiers[activeTierIdx];
+            const val = prompt('修改【第几艘主机船 / 第几批直发件】：', item.batchInfo || '');
+            if (val === null) return;
+            pushHistory();
+            item.batchInfo = val.trim();
+            saveState();
+            renderActiveTierPanel();
+        }
+
+        function toggleNewCrateBox() {
+            const box = document.getElementById('inline-crate-form');
+            box.classList.toggle('hidden');
+            if (!box.classList.contains('hidden')) {
+                const blk = yardState.blocks.find(b => b.id === activeBlockId);
+                const item = blk.tiers[activeTierIdx];
+                document.getElementById('ic-code').value = `CR-${item.code.slice(-4)}-${(item.insideCrates || []).length + 1}`;
+                document.getElementById('ic-name').value = '';
+                document.getElementById('ic-qty').value = '1';
+                document.getElementById('ic-unit').value = '件';
+            }
+        }
+
+        function saveInlineCrate() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            const item = blk.tiers[activeTierIdx];
+            const code = document.getElementById('ic-code').value.trim().toUpperCase();
+            const name = document.getElementById('ic-name').value.trim();
+            const qty = Math.max(1, parseInt(document.getElementById('ic-qty').value, 10) || 1);
+            const unit = document.getElementById('ic-unit').value.trim() || '件';
+            if (!code || !name) {
+                showToast('请填写木箱编号与货物名称', 'error');
+                return;
+            }
+            pushHistory();
+            if (!Array.isArray(item.insideCrates)) item.insideCrates = [];
+            item.insideCrates.push({ id: 'ic-' + Date.now(), code, name, qty, unit, status: 'IN_CONTAINER', log: '' });
+            saveState();
+            renderActiveTierPanel();
+            updateStats();
+            renderGrid();
+            showToast(`已登记内置木箱 ${code}`, 'success');
+        }
+
+        function deleteInsideCrate(crateId) {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            const item = blk.tiers[activeTierIdx];
+            pushHistory();
+            item.insideCrates = item.insideCrates.filter(c => c.id !== crateId);
+            saveState();
+            renderActiveTierPanel();
+            updateStats();
+            renderGrid();
+        }
+
+        // ==================== 7. 现场取用领出 ====================
+        function openPickModal(crateId) {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            const item = blk.tiers[activeTierIdx];
+            const crate = item.insideCrates.find(c => c.id === crateId);
+            if (!crate) return;
+
+            activePickCrateId = crateId;
+            const totalQty = crate.qty || 1;
+            const unit = crate.unit || '件';
+            document.getElementById('pick-item-title').textContent = `${crate.code} · ${crate.name}（在箱余量：${totalQty} ${unit}）`;
+            const amtEl = document.getElementById('pick-amount');
+            amtEl.max = totalQty;
+            amtEl.value = totalQty;
+            document.getElementById('pick-wtg').value = item.wtg || '';
+            document.getElementById('pick-person').value = '';
+
+            const modal = document.getElementById('pick-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closePickModal() {
+            const modal = document.getElementById('pick-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            activePickCrateId = null;
+        }
+
+        function confirmPickCrate() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            const item = blk.tiers[activeTierIdx];
+            const crate = item.insideCrates.find(c => c.id === activePickCrateId);
+            if (!crate) return;
+
+            const totalQty = crate.qty || 1;
+            const unit = crate.unit || '件';
+            const pickAmt = parseInt(document.getElementById('pick-amount').value, 10);
+            const targetWtg = document.getElementById('pick-wtg').value.trim();
+            const person = document.getElementById('pick-person').value.trim();
+
+            if (!pickAmt || pickAmt <= 0 || pickAmt > totalQty || !targetWtg || !person) {
+                showToast('请完整填写合法的取用数量、去向和领用人', 'error');
+                return;
+            }
+
+            pushHistory();
+            const nowStr = new Date().toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+            const logStr = `[${nowStr}] ${person} 领走 ${pickAmt}${unit} → ${targetWtg}`;
+            crate.log = crate.log ? `${crate.log}；${logStr}` : logStr;
+            if (pickAmt === totalQty) {
+                crate.qty = 0;
+                crate.status = 'PICKED_OUT';
+            } else {
+                crate.qty = totalQty - pickAmt;
+            }
+
+            saveState();
+            closePickModal();
+            renderActiveTierPanel();
+            updateStats();
+            renderGrid();
+            showToast(`已登记取用 ${crate.code}（${pickAmt}${unit}）`, 'success');
+        }
+
+        // ==================== 8. 移箱调位、提离、拆散盒子 ====================
+        function startMoveContainer() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) return;
+            if (activeTierIdx < blk.tiers.length - 1) {
+                showToast('上方压有集装箱，请先将上层箱子移开！', 'error');
+                return;
+            }
+            const item = blk.tiers[activeTierIdx];
+            moveSource = { blockId: blk.id, tierIdx: activeTierIdx };
+            closeBlockDetailModal();
+            document.getElementById('move-banner').classList.remove('hidden');
+            document.getElementById('move-banner-text').textContent = `正在移动集装箱【${item.code}】，请直接点击画布上的目标集装箱位`;
+            renderGrid();
+        }
+
+        function cancelMove() {
+            moveSource = null;
+            document.getElementById('move-banner').classList.add('hidden');
+            renderGrid();
+        }
+
+        function executeMove(targetBlockId) {
+            const srcBlk = yardState.blocks.find(b => b.id === moveSource.blockId);
+            const dstBlk = yardState.blocks.find(b => b.id === targetBlockId);
+            if (!srcBlk || !dstBlk || srcBlk.id === dstBlk.id) {
+                cancelMove();
+                return;
+            }
+            if (dstBlk.tiers.length >= 3) {
+                showToast('目标箱位已满 3 层，无法叠放！', 'error');
+                return;
+            }
+            pushHistory();
+            const movingItem = srcBlk.tiers.splice(moveSource.tierIdx, 1)[0];
+            dstBlk.tiers.push(movingItem);
+            cancelMove();
+            saveState();
+            renderGrid();
+            showToast(`已将 ${movingItem.code} 移动至目标箱位`, 'success');
+        }
+
+        function removeTopContainer() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) return;
+            if (activeTierIdx < blk.tiers.length - 1) {
+                showToast('上方压有集装箱，请先移走上层箱子！', 'error');
+                return;
+            }
+            pushHistory();
+            const removed = blk.tiers.splice(activeTierIdx, 1)[0];
+            activeTierIdx = Math.max(0, blk.tiers.length - 1);
+            saveState();
+            openBlockDetailModal();
+            updateStats();
+            renderGrid();
+            showToast(`已登记 ${removed.code} 提离出场`, 'info');
+        }
+
+        function dissolveActiveBlock() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) return;
+            if (blk.tiers.length > 0) {
+                showToast('箱位内仍有在场集装箱，请先提离或移走后再拆散网格！', 'error');
+                return;
+            }
+            pushHistory();
+            yardState.blocks = yardState.blocks.filter(b => b.id !== activeBlockId);
+            saveState();
+            closeBlockDetailModal();
+            updateStats();
+            renderGrid();
+            showToast('已拆散该箱位并还原为空白网格', 'info');
+        }
+
+        // ==================== 9. 统计、搜索与一键导出 Excel ====================
+        function updateStats() {
+            let containers = 0;
+            let crates = 0;
+            yardState.blocks.forEach(b => {
+                b.tiers.forEach(t => {
+                    containers++;
+                    (t.insideCrates || []).forEach(ic => {
+                        if (ic.status !== 'PICKED_OUT') crates++;
+                    });
+                });
+            });
+            const capacity = Math.max(1, yardState.blocks.length * 3);
+            const utilPct = ((containers / capacity) * 100).toFixed(1);
+
+            document.getElementById('stat-grid-size').textContent = `${yardState.rows} × ${yardState.cols}`;
+            document.getElementById('stat-slots').textContent = yardState.blocks.length;
+            document.getElementById('stat-containers').textContent = containers;
+            document.getElementById('stat-crates').textContent = crates;
+
+            const kpiCont = document.getElementById('kpi-containers');
+            if (kpiCont) {
+                kpiCont.textContent = containers;
+                document.getElementById('kpi-capacity').textContent = capacity;
+                document.getElementById('kpi-util-pct').textContent = `${utilPct}%`;
+                document.getElementById('kpi-util-bar').style.width = `${Math.min(100, parseFloat(utilPct))}%`;
+            }
+
+            renderLeftList();
+            renderRightInspector();
+        }
+
+        function handleSearch() {
+            const q = document.getElementById('search-input').value.trim();
+            document.getElementById('clear-search-btn').classList.toggle('hidden', !q);
+            renderGrid();
+            renderLeftList();
+        }
+
+        function clearSearch() {
+            document.getElementById('search-input').value = '';
+            document.getElementById('clear-search-btn').classList.add('hidden');
+            renderGrid();
+            renderLeftList();
+        }
+
+        function quickSearchTag(tag) {
+            const input = document.getElementById('search-input');
+            input.value = input.value.trim().toUpperCase() === tag.toUpperCase() ? '' : tag;
+            handleSearch();
+        }
+
+        function resetLeftFilters() {
+            document.getElementById('search-input').value = '';
+            document.getElementById('filter-spec').value = 'ALL';
+            document.getElementById('filter-verify').value = 'ALL';
+            document.getElementById('clear-search-btn').classList.add('hidden');
+            renderGrid();
+            renderLeftList();
+        }
+
+        function renderLeftList() {
+            const listEl = document.getElementById('left-container-list');
+            const countEl = document.getElementById('left-match-count');
+            if (!listEl || !countEl) return;
+
+            const q = document.getElementById('search-input').value.trim().toUpperCase();
+            const specFilter = document.getElementById('filter-spec').value;
+            const verifyFilter = document.getElementById('filter-verify').value;
+
+            const entries = [];
+            yardState.blocks.forEach(b => {
+                b.tiers.forEach((t, tIdx) => {
+                    const activeCrates = (t.insideCrates || []).filter(ic => ic.status !== 'PICKED_OUT');
+                    if (specFilter !== 'ALL' && (t.spec || '40HQ') !== specFilter) return;
+                    if (verifyFilter === 'VERIFIED' && t.verified === false) return;
+                    if (verifyFilter === 'UNVERIFIED' && t.verified !== false) return;
+                    if (verifyFilter === 'HAS_CRATES' && activeCrates.length === 0) return;
+
+                    if (q) {
+                        const txt = [t.code, t.spec, t.cargo, t.batchInfo, t.wtg, ...(t.insideCrates || []).map(ic => `${ic.code} ${ic.name}`)].join(' ').toUpperCase();
+                        if (!txt.includes(q)) return;
+                    }
+                    entries.push({ block: b, tier: t, tierIdx: tIdx, crateCount: activeCrates.length });
+                });
+            });
+
+            countEl.textContent = `${entries.length} 箱`;
+            if (entries.length === 0) {
+                listEl.innerHTML = `<div class="text-center text-xs text-slate-500 py-8">未找到符合条件的集装箱</div>`;
+                return;
+            }
+
+            listEl.innerHTML = entries.map(({ block, tier, tierIdx, crateCount }) => {
+                const isSelected = activeBlockId === block.id && activeTierIdx === tierIdx;
+                const isVerified = tier.verified !== false;
+                return `
+                    <div onclick="focusContainerFromSide('${block.id}', ${tierIdx})"
+                         class="p-2.5 rounded-xl border transition cursor-pointer ${
+                             isSelected
+                                 ? 'bg-cyan-950/70 border-cyan-400 shadow-md'
+                                 : 'bg-slate-950/90 hover:bg-slate-800/80 border-slate-800'
+                         }">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span class="w-2 h-2 rounded-full shrink-0 ${isVerified ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
+                                <span class="font-mono text-xs font-extrabold text-white truncate">${tier.code}</span>
+                            </div>
+                            <span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 font-mono text-[10px] shrink-0">
+                                R${block.r + 1}-C${block.c + 1}-L${tierIdx + 1}
+                            </span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 mt-1.5 text-[11px]">
+                            <span class="text-slate-400 truncate">${tier.spec || '40HQ'} · ${tier.cargo || '-'}</span>
+                            <span class="shrink-0 font-semibold ${isVerified ? 'text-emerald-400' : 'text-amber-400'}">
+                                ${crateCount > 0 ? `木箱${crateCount}` : (isVerified ? '✓ 已核验' : '待确认')}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function focusContainerFromSide(blockId, tierIdx) {
+            activeBlockId = blockId;
+            activeTierIdx = tierIdx;
+            renderGrid();
+            renderLeftList();
+            renderRightInspector();
+        }
+
+        function toggleContainerVerify() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk || !blk.tiers[activeTierIdx]) return;
+            pushHistory();
+            const item = blk.tiers[activeTierIdx];
+            item.verified = item.verified === false ? true : false;
+            saveState();
+            renderLeftList();
+            renderRightInspector();
+            showToast(item.verified ? `已确认 ${item.code} 在位无误` : `已将 ${item.code} 标为待核实`, 'info');
+        }
+
+        function renderRightInspector() {
+            const panel = document.getElementById('right-inspector-panel');
+            if (!panel) return;
+
+            // 默认自动选中第一个有箱子的箱位，避免右侧空白
+            if (!activeBlockId) {
+                const firstWithBox = yardState.blocks.find(b => b.tiers.length > 0);
+                if (firstWithBox) {
+                    activeBlockId = firstWithBox.id;
+                    activeTierIdx = firstWithBox.tiers.length - 1;
+                }
+            }
+
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) {
+                panel.innerHTML = `<div class="rounded-2xl border border-dashed border-slate-700 p-8 text-center text-xs text-slate-400">请在左侧列表或中间网格中点击任意集装箱查看详细档案</div>`;
+                return;
+            }
+
+            const doorNames = { top: '门朝上(西)', bottom: '门朝下(东)', left: '门朝左(南)', right: '门朝右(北)', none: '未标门向' };
+
+            if (blk.tiers.length === 0) {
+                panel.innerHTML = `
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <span class="text-xs font-bold text-white flex items-center gap-1.5"><i class="fa-solid fa-box-open text-cyan-400"></i>空集装箱位</span>
+                        <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-xs">R${blk.r + 1}-C${blk.c + 1} (${blk.rowSpan}×${blk.colSpan}格)</span>
+                    </div>
+                    <div class="rounded-xl border border-dashed border-slate-700 p-6 text-center space-y-3">
+                        <p class="text-xs text-slate-400">该网格箱位当前为空，可直接落入集装箱或打开弹窗设置</p>
+                        <button onclick="openBlockDetailModal()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer">
+                            + 落入第 1 层集装箱
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            if (activeTierIdx >= blk.tiers.length) activeTierIdx = blk.tiers.length - 1;
+            const item = blk.tiers[activeTierIdx];
+            const isVerified = item.verified !== false;
+            const crates = item.insideCrates || [];
+            const activeCrates = crates.filter(c => c.status !== 'PICKED_OUT');
+
+            const tierTabsHtml = blk.tiers.map((t, idx) => `
+                <button onclick="focusContainerFromSide('${blk.id}', ${idx})"
+                    class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold cursor-pointer ${
+                        idx === activeTierIdx ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }">
+                    第${idx + 1}层
+                </button>
+            `).join('');
+
+            const cratesListHtml = crates.length === 0
+                ? `<div class="rounded-xl border border-dashed border-slate-800 p-4 text-center text-[11px] text-slate-500">箱内暂未登记木箱，点击右上角【+ 登记木箱】添加</div>`
+                : crates.map(c => {
+                    const isOut = c.status === 'PICKED_OUT';
+                    return `
+                        <div class="rounded-xl border ${isOut ? 'bg-slate-950/40 border-slate-800 opacity-60' : 'bg-slate-950 border-slate-700'} p-2.5 flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-mono text-[11px] font-bold text-violet-300">${c.code}</span>
+                                    <span class="text-xs font-bold text-white truncate ${isOut ? 'line-through' : ''}">${c.name}</span>
+                                </div>
+                                <div class="text-[11px] text-amber-300 font-mono mt-0.5">
+                                    ${isOut ? '已全部领出' : `在箱余量：${c.qty || 1} ${c.unit || '件'}`}
+                                </div>
+                                ${c.log ? `<div class="text-[10px] text-emerald-400 truncate mt-0.5">${c.log}</div>` : ''}
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                ${!isOut ? `<button onclick="openPickModal('${c.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer">取用</button>` : ''}
+                                <button onclick="deleteInsideCrate('${c.id}')" class="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 text-slate-400 hover:text-rose-300 text-xs cursor-pointer"><i class="fa-solid fa-trash-can"></i></button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+            panel.innerHTML = `
+                <!-- 头部标题与核验状态徽章 -->
+                <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <span class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-cube"></i>
+                        <span>集装箱档案与在位核验</span>
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isVerified ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300' : 'bg-amber-500/15 border border-amber-500/40 text-amber-300'}">
+                        ${isVerified ? '✓ 已确认在位' : '● 待人工核实'}
+                    </span>
+                </div>
+
+                <!-- 叠加层切换 -->
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1">${tierTabsHtml}</div>
+                    <button onclick="openBlockDetailModal()" class="text-[11px] text-cyan-400 hover:text-cyan-300 font-semibold cursor-pointer">
+                        <i class="fa-solid fa-up-right-from-square mr-1"></i>展开叠层/门向管理
+                    </button>
+                </div>
+
+                <!-- 集装箱编号大卡片 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <span class="text-[10px] text-slate-400 block">集装箱编号 (Container No.)</span>
+                            <div class="text-xl font-mono font-extrabold text-white tracking-wide mt-0.5">${item.code}</div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-300 font-mono text-xs font-bold">
+                            ${item.spec || '40HQ'}
+                        </span>
+                    </div>
+
+                    <!-- 精确物理网格坐标框 -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+                        <div>
+                            <span class="text-[10px] text-slate-400 block">精确堆场网格坐标 (行-列-层)</span>
+                            <div class="text-xs font-bold text-amber-300 mt-0.5">
+                                第${blk.r + 1}行 · 第${blk.c + 1}列 · 第${activeTierIdx + 1}层 (${doorNames[blk.door] || '门朝下'})
+                            </div>
+                        </div>
+                        <span class="px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-xs font-bold text-white">
+                            R${blk.r + 1}-C${blk.c + 1}-L${activeTierIdx + 1}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 核验状态确认条 -->
+                <div class="rounded-xl border ${isVerified ? 'bg-emerald-950/30 border-emerald-700/40' : 'bg-amber-950/30 border-amber-700/40'} p-3 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-bold ${isVerified ? 'text-emerald-300' : 'text-amber-300'}">
+                            ${isVerified ? '位置已人工/终端核实无误' : '尚未完成现场在位核验'}
+                        </div>
+                        <div class="text-[10px] text-slate-400 mt-0.5">登记日期：${item.gateInDate || '2026-11-19'}</div>
+                    </div>
+                    <button onclick="toggleContainerVerify()" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-200 font-semibold cursor-pointer">
+                        ${isVerified ? '撤销核实' : '确认在位'}
+                    </button>
+                </div>
+
+                <!-- 移箱与提离双按钮 -->
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
+                    <button onclick="startMoveContainer()" class="py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-up-down-left-right"></i>
+                        <span>移箱 / 调位</span>
+                    </button>
+                    <button onclick="removeTopContainer()" class="py-2 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-700/50 text-rose-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-truck-fast"></i>
+                        <span>提离出场</span>
+                    </button>
+                </div>
+
+                <!-- 集装箱作业与单证属性 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5 text-xs">
+                    <div class="text-[11px] font-bold text-slate-400 border-b border-slate-800 pb-1.5">集装箱作业与单证属性</div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <span class="text-[10px] text-slate-500 block">箱型尺寸 / ISO</span>
+                            <strong class="text-slate-200 font-mono">${item.spec || '40HQ'} (${blk.rowSpan * blk.colSpan}格)</strong>
+                        </div>
+                        <div>
+                            <span class="text-[10px] text-slate-500 block">对应风机机位</span>
+                            <strong class="text-cyan-400 font-mono">${item.wtg || '待分配'}</strong>
+                        </div>
+                        <div class="col-span-2">
+                            <span class="text-[10px] text-slate-500 block">主装货物 / 颜色状态</span>
+                            <strong class="text-slate-200">${item.cargo || '-'}</strong>
+                        </div>
+                        <div class="col-span-2">
+                            <span class="text-[10px] text-slate-500 block">第几艘主机船 / 第几批直发件</span>
+                            <div class="flex items-center justify-between gap-2 mt-0.5">
+                                <strong class="text-amber-300">${item.batchInfo || '未填写船次/批次'}</strong>
+                                <button onclick="editBatchInfo()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] cursor-pointer">
+                                    <i class="fa-solid fa-pen mr-1"></i>修改
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 内置木箱与现场取用区 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                            <i class="fa-solid fa-boxes-packing text-violet-400"></i>
+                            <span>箱内木箱清单 (${activeCrates.length}项)</span>
+                        </span>
+                        <button onclick="toggleRightCrateForm()" class="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold cursor-pointer">
+                            + 登记木箱
+                        </button>
+                    </div>
+
+                    <div id="right-crate-form" class="hidden bg-slate-900 border border-violet-500/40 rounded-xl p-2.5 space-y-2 text-xs">
+                        <input type="text" id="rc-code" placeholder="木箱编号 (如 CR-01)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none">
+                        <input type="text" id="rc-name" placeholder="木箱内装货物名称 *" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none">
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <input type="number" id="rc-qty" value="1" min="1" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 font-mono text-white outline-none">
+                            <input type="text" id="rc-unit" value="件" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-white outline-none">
+                            <button onclick="saveRightCrate()" class="rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold cursor-pointer">保存</button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2">${cratesListHtml}</div>
+                </div>
+            `;
+        }
+
+        function toggleRightCrateForm() {
+            const box = document.getElementById('right-crate-form');
+            if (!box) return;
+            box.classList.toggle('hidden');
+            if (!box.classList.contains('hidden')) {
+                const blk = yardState.blocks.find(b => b.id === activeBlockId);
+                const item = blk.tiers[activeTierIdx];
+                document.getElementById('rc-code').value = `CR-${item.code.slice(-4)}-${(item.insideCrates || []).length + 1}`;
+                document.getElementById('rc-name').value = '';
+                document.getElementById('rc-qty').value = '1';
+                document.getElementById('rc-unit').value = '件';
+            }
+        }
+
+        function saveRightCrate() {
+            const blk = yardState.blocks.find(b => b.id === activeBlockId);
+            if (!blk) return;
+            const item = blk.tiers[activeTierIdx];
+            const code = document.getElementById('rc-code').value.trim().toUpperCase();
+            const name = document.getElementById('rc-name').value.trim();
+            const qty = Math.max(1, parseInt(document.getElementById('rc-qty').value, 10) || 1);
+            const unit = document.getElementById('rc-unit').value.trim() || '件';
+            if (!code || !name) {
+                showToast('请填写木箱编号与货物名称', 'error');
+                return;
+            }
+            pushHistory();
+            if (!Array.isArray(item.insideCrates)) item.insideCrates = [];
+            item.insideCrates.push({ id: 'ic-' + Date.now(), code, name, qty, unit, status: 'IN_CONTAINER', log: '' });
+            saveState();
+            updateStats();
+            renderGrid();
+            showToast(`已登记内置木箱 ${code}`, 'success');
+        }
+
+        function handleSearch() {
+            const q = document.getElementById('search-input').value.trim();
+            document.getElementById('clear-search-btn').classList.toggle('hidden', !q);
+            renderGrid();
+        }
+
+        function clearSearch() {
+            document.getElementById('search-input').value = '';
+            document.getElementById('clear-search-btn').classList.add('hidden');
+            renderGrid();
+        }
+
+        function exportAllToExcel() {
+            if (typeof XLSX === 'undefined') {
+                showToast('Excel 组件加载中，请稍后再试', 'error');
+                return;
+            }
+            const containerRows = [];
+            const crateRows = [];
+
+            yardState.blocks.forEach((b, bIdx) => {
+                b.tiers.forEach((t, tIdx) => {
+                    const activeCrates = (t.insideCrates || []).filter(c => c.status !== 'PICKED_OUT');
+                    containerRows.push({
+                        '箱位编号': `BOX-${bIdx + 1}`,
+                        '网格坐标': `第${b.r + 1}行, 第${b.c + 1}列`,
+                        '占用格数': `${b.rowSpan}×${b.colSpan} (${b.rowSpan * b.colSpan}格)`,
+                        '叠放层数': tIdx + 1,
+                        '集装箱号': t.code,
+                        '箱型规格': t.spec || '40HQ',
+                        '主装货物/颜色': t.cargo || '',
+                        '第几艘主机船/直发件': t.batchInfo || '',
+                        '对应风机号': t.wtg || '',
+                        '在箱木箱数': activeCrates.length
+                    });
+
+                    (t.insideCrates || []).forEach(ic => {
+                        crateRows.push({
+                            '所在集装箱号': t.code,
+                            '网格坐标': `第${b.r + 1}行, 第${b.c + 1}列 (第${tIdx + 1}层)`,
+                            '内置木箱编号': ic.code,
+                            '木箱货物': ic.name,
+                            '当前剩余数量': ic.qty,
+                            '单位': ic.unit || '件',
+                            '取用流水记录': ic.log || ''
+                        });
+                    });
+                });
+            });
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(containerRows.length ? containerRows : [{ '提示': '暂无集装箱' }]), '1_自由网格集装箱总表');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(crateRows.length ? crateRows : [{ '提示': '暂无内置木箱' }]), '2_内置木箱与取用明细');
+
+            const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+            XLSX.writeFile(wb, `AlMajmaah自由网格堆场台账_${stamp}.xlsx`);
+
+            unsavedCount = 0;
+            const badge = document.getElementById('unsaved-badge');
+            if (badge) badge.classList.add('hidden');
+            showToast('已导出完整 Excel 台账！', 'success');
+        }
+
+        function showToast(msg, type = 'info') {
+            const box = document.getElementById('toast-box');
+            const el = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-950/95 border-emerald-500 text-emerald-200',
+                error: 'bg-rose-950/95 border-rose-500 text-rose-200',
+                info: 'bg-slate-900/95 border-cyan-500 text-cyan-200'
+            };
+            el.className = `px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold transition-all ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            box.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3000);
+        }
+
+        window.onload = function () {
+            updateUndoBtn();
+            updateStats();
+            renderGrid();
+
+            document.addEventListener('keydown', function (e) {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+                    e.preventDefault();
+                    undoLastAction();
+                }
+            });
+        };
+    </script>
+</body>
+</html>
